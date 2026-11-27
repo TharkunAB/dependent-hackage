@@ -24,11 +24,14 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust, isNothing, mapMaybe, maybeToList)
 import Data.Text qualified as Text
+import GHC.Data.FastString (mkFastString)
 import GHC.Hs
 import GHC.Types.Fixity
 import GHC.Types.ForeignCall
 import GHC.Types.Name.Reader
+import GHC.Types.SourceText (SourceText (..))
 import GHC.Types.SrcLoc
+import Language.Haskell.Syntax.Text (unpackHText)
 import Ormolu.Config
 import Ormolu.Printer.Combinators
 import Ormolu.Printer.Meat.Common
@@ -68,14 +71,16 @@ p_dataDecl style name tyVars getTyVarLoc p_tyVar fixity HsDataDefn {..} = do
   switchLayout declHeaderSpans . inci $ do
     case unLoc <$> dd_cType of
       Nothing -> pure ()
-      Just (CType prag header (type_, _)) -> do
+      Just (CType (CTypeGhc prag type_ _) header fs) -> do
         breakpoint
         p_sourceText prag
         case header of
           Nothing -> pure ()
           Just (Header h _) -> space *> p_sourceText h
         space
-        p_sourceText type_
+        case type_ of
+          SourceText _ -> p_sourceText type_
+          NoSourceText -> atom (mkFastString (unpackHText fs))
         txt " #-}"
     breakpoint
     forM_ dd_ctxt p_lhsContext
@@ -163,6 +168,9 @@ data DerivingClauseSortKey
 p_conDecl :: Choice "singleRecCon" -> ConDecl GhcPs -> R ()
 p_conDecl _ decl@ConDeclGADT {..} = do
   mapM_ (p_hsDoc Pipe (With #endNewline)) con_doc
+  unless (null con_modifiers) $ do
+    p_hsModifiers (located' p_hsType) con_modifiers
+    space
   switchLayoutDocumented documented conDeclSpn $ do
     let c :| cs = con_names
     p_rdrName c
@@ -179,7 +187,7 @@ p_conDecl _ decl@ConDeclGADT {..} = do
       fmap getLocA (NE.toList con_names) <> conSigSpans
     conSigSpans =
       [getLocA con_outer_bndrs]
-        <> maybeToList (fmap getLocA con_mb_cxt)
+        <> fmap getLocA con_telescope
         <> conArgResSpans
     conArgResSpans =
       getLocA con_res_ty : case con_g_args of
@@ -187,23 +195,25 @@ p_conDecl _ decl@ConDeclGADT {..} = do
         RecConGADT _ x -> [getLocA x]
 p_conDecl singleRecCon ConDeclH98 {..} =
   case con_args of
-    PrefixCon xs -> do
+    PrefixCon _ xs -> do
       renderConDoc
+      renderModifiers
       renderContext
       switchLayoutDocumented xs conDeclSpn $ do
         p_rdrName con_name
         unless (null xs) breakpoint
         inci . sitcc $
           sep breakpoint (sitcc . p_hsConDeclFieldWithDoc) xs
-    RecCon l -> do
+    RecCon _ l -> do
       renderConDoc
+      renderModifiers
       renderContext
       switchLayout conDeclSpn $ do
         p_rdrName con_name
         recordStyle <- getPrinterOpt poRecordStyle
         if recordStyle == RecordStyleKnr then space else breakpoint
         inciIf (Choice.isFalse singleRecCon) (located l p_hsConDeclRecFields)
-    InfixCon l r -> do
+    InfixCon _ l r -> do
       -- Render these manually.
       let larg_doc = cdf_doc l
           rarg_doc = cdf_doc r
@@ -213,6 +223,7 @@ p_conDecl singleRecCon ConDeclH98 {..} =
       let putConDocOnTop = isNothing larg_doc && isNothing rarg_doc
 
       when putConDocOnTop renderConDoc
+      renderModifiers
       renderContext
       switchLayout conDeclSpn $ do
         -- The left arg Haddock can use pipe style only if the infix
@@ -236,32 +247,40 @@ p_conDecl singleRecCon ConDeclH98 {..} =
           p_hsConDeclField r
   where
     renderConDoc = mapM_ (p_hsDoc Pipe (With #endNewline)) con_doc
+    renderModifiers = unless (null con_modifiers) $ do
+      p_hsModifiers (located' p_hsType) con_modifiers
+      space
     renderContext =
-      switchLayout conNameWithContextSpn $ do
-        when con_forall $ do
-          p_forallBndrs ForAllInvis p_hsTyVarBndr con_ex_tvs
-          breakpoint
-          indent <- getPrinterOpt poIndentation
-          vlayout (pure ()) . txt $ Text.replicate (indent - 2) " "
-        forM_ con_mb_cxt p_lhsContext
+      switchLayout conNameWithContextSpn $
+        forM_ con_telescope $ \(L _ step) -> case step of
+          HsGadtForAll _ (HsForAllInvis _ mMa bndrs) -> do
+            p_forallBndrs ForAllInvis p_hsTyVarBndr bndrs
+            forM_ mMa $ \ma -> txt "@" *> located ma p_hsType *> space
+            breakpoint
+            indent <- getPrinterOpt poIndentation
+            vlayout (pure ()) . txt $ Text.replicate (indent - 2) " "
+          HsGadtForAll _ (HsForAllVis _ mMa bndrs) -> do
+            p_forallBndrs ForAllVis p_hsTyVarBndr bndrs
+            forM_ mMa $ \ma -> space *> txt "@" *> located ma p_hsType
+            breakpoint
+          HsGadtContext ctxt -> p_lhsContext ctxt
+          HsGadtPar _ -> pure ()
 
     conNameWithContextSpn =
-      [getHasLoc $ acdh_forall con_ext]
-        <> fmap getLocA con_ex_tvs
-        <> maybeToList (fmap getLocA con_mb_cxt)
+      fmap getLocA con_telescope
         <> [conNameSpn]
     conDeclSpn = conNameSpn : conArgsSpans
     conNameSpn = getLocA con_name
     conArgsSpans = case con_args of
-      PrefixCon xs -> getLocA . cdf_type <$> xs
-      RecCon l -> [getLocA l]
-      InfixCon x y -> getLocA . cdf_type <$> [x, y]
+      PrefixCon _ xs -> getLocA . cdf_type <$> xs
+      RecCon _ l -> [getLocA l]
+      InfixCon _ x y -> getLocA . cdf_type <$> [x, y]
 
 p_lhsContext ::
   LHsContext GhcPs ->
   R ()
 p_lhsContext = \case
-  L _ [] -> pure ()
+  L _ (HsContext _ []) -> pure ()
   ctx -> do
     located ctx p_hsContext
     space
@@ -285,7 +304,7 @@ p_hsDerivingClause HsDerivingClause {..} = multiLineIfDocumented deriv_clause_ty
           DctSingle NoExtField sigTy
             | DerivingAlways <- singleDerivingParens -> parens N $ located sigTy p_hsSigType
             | otherwise -> located sigTy p_hsSigType
-          DctMulti NoExtField sigTys
+          DctMulti _ sigTys
             | [sigTy] <- sigTys,
               DerivingNever <- singleDerivingParens ->
                 located sigTy p_hsSigType
@@ -341,8 +360,7 @@ instance FunRepr (ConDeclGADT GhcPs) where
       fst
         . addSig
         . addOuter con_outer_bndrs
-        . addInner con_inner_bndrs
-        . addCtx con_mb_cxt
+        . addTelescope con_telescope
         . addArgs con_g_args
         $ mkRet con_res_ty
     _ -> error "parseFunRepr @ConDeclGADT unexpectedly called on non-GADT constructor"
@@ -351,30 +369,27 @@ instance FunRepr (ConDeclGADT GhcPs) where
       addOuter (L ann bndrs) =
         case bndrs :: HsOuterSigTyVarBndrs GhcPs of
           HsOuterImplicit {} -> id
-          HsOuterExplicit _ bndrs' -> \(next, loc) ->
+          HsOuterExplicit _ mMa bndrs' -> \(next, loc) ->
             let loc' = combineSrcSpans loc (getHasLoc ann)
                 fun =
                   ParsedFunForall
-                    { tele = L (l2l loc') $ mkHsForAllInvisTele noAnn bndrs',
+                    { tele = L (l2l loc') $ (mkHsForAllInvisTele noAnn bndrs') {hsf_matchability = mMa},
                       next
                     }
              in (fun, loc')
-      addInner =
-        let go tele (next, loc) =
-              let loc' =
-                    combineSrcSpans loc $
-                      case tele of
-                        HsForAllVis x _ -> getHasLoc x
-                        HsForAllInvis x _ -> getHasLoc x
-                  fun = ParsedFunForall {tele = L (l2l loc') tele, next}
-               in (fun, loc')
-         in foldr (\tele acc -> go tele . acc) id
-      addCtx = \case
-        Nothing -> id
-        Just ctxs -> \(next, loc) ->
-          let loc' = combineSrcSpans loc (getHasLoc ctxs)
-              fun = ParsedFunQuals {ctxs = [L (l2l loc') ctxs], next}
-           in (fun, loc')
+      addTelescope =
+        let go (L tloc step) (next, loc) =
+              case step of
+                HsGadtForAll _ tele ->
+                  let loc' = combineSrcSpans loc (locA tloc)
+                      fun = ParsedFunForall {tele = L tloc tele, next}
+                   in (fun, loc')
+                HsGadtContext ctxs ->
+                  let loc' = combineSrcSpans loc (getHasLoc ctxs)
+                      fun = ParsedFunQuals {ctxs = [L (l2l loc') ctxs], next}
+                   in (fun, loc')
+                HsGadtPar _ -> (next, loc)
+         in foldr (\t acc -> go t . acc) id
       addArgs details =
         case details :: HsConDeclGADTDetails GhcPs of
           PrefixConGADT _ fields ->
@@ -397,7 +412,7 @@ instance FunRepr (ConDeclGADT GhcPs) where
                     { span = l2l loc',
                       arg = la2la $ Right <$> fields,
                       doc = Nothing,
-                      multAnn = HsUnannotated (EpArrow noAnn),
+                      multAnn = HsModifiedFunArr NoExtField [] (HsStandardArr (EpArrow noAnn)),
                       next
                     }
              in (fun, loc')
@@ -439,7 +454,7 @@ consHaveLineHaddocks = fmap or . traverse (f . unLoc)
     f ConDeclH98 {..} =
       hasLineHaddocks $
         maybeToList con_doc <> case con_args of
-          PrefixCon xs -> mapMaybe cdf_doc xs
+          PrefixCon _ xs -> mapMaybe cdf_doc xs
           _ -> []
     f _ = pure False
 

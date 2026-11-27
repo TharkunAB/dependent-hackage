@@ -29,6 +29,7 @@ import GHC.Types.Name.Reader
 import GHC.Types.PkgQual
 import GHC.Types.SourceText
 import GHC.Types.SrcLoc
+import Language.Haskell.Syntax.Module.Name (HsModuleName, hsModuleNameString)
 import Ormolu.Imports.Grouping
   ( GroupImportsOpts,
     Import (..),
@@ -75,7 +76,7 @@ normalizeImports groupImportsOpts localModules implicitPrelude =
       L
         l
         ImportDecl
-          { ideclImportList = second (fmap normalizeLies) <$> ideclImportList,
+          { ideclImportList = second normalizeLies <$> ideclImportList,
             ..
           }
 
@@ -105,8 +106,8 @@ combineImports x y =
       | otherwise = (y, x)
     combinedImportList =
       case (GHC.ideclImportList earlier, GHC.ideclImportList later) of
-        (Just (hiding, L l' xs), Just (_, L _ ys)) ->
-          Just (hiding, L l' (normalizeLies (xs ++ ys)))
+        (Just (hiding, xs), Just (_, ys)) ->
+          Just (hiding, normalizeLies (xs ++ ys))
         _ -> Nothing
 
 -- | Does the first span start before the second? Spans without a real
@@ -123,11 +124,11 @@ startsFirst a b = case (srcSpanToRealSrcSpan a, srcSpanToRealSrcSpan b) of
 data ImportId = ImportId
   { importIsPrelude :: Bool,
     importPkgQual :: ImportPkgQual,
-    importIdName :: ModuleName,
+    importIdName :: HsModuleName,
     importSource :: IsBootInterface,
     importSafe :: Bool,
     importQualified :: Bool,
-    importAs :: Maybe ModuleName,
+    importAs :: Maybe HsModuleName,
     importHiding :: Maybe ImportListInterpretationOrd,
     importLevel :: Maybe ImportDeclLevelOrd
   }
@@ -158,7 +159,7 @@ data ImportPkgQual
 mkImportPkgQual :: RawPkgQual -> ImportPkgQual
 mkImportPkgQual = \case
   NoRawPkgQual -> NoImportPkgQual
-  RawPkgQual (sl_fs -> fs)
+  RawPkgQual _ fs
     | fs == mkFastString "this" -> ImportPkgQualThis
     | otherwise -> ImportPkgQual (LexicalFastString fs)
 
@@ -193,7 +194,7 @@ importId implicitPrelude (L _ ImportDecl {..}) =
     }
   where
     isPrelude =
-      Choice.isTrue implicitPrelude && moduleNameString moduleName == "Prelude"
+      Choice.isTrue implicitPrelude && hsModuleNameString moduleName == "Prelude"
     moduleName = unLoc ideclName
     importLevelOf = \case
       LevelStylePre l -> Just (ImportDeclLevelOrd l)
@@ -222,15 +223,15 @@ normalizeLies = sortOn (getIewn . unLoc) . M.elems . foldl' combine M.empty
               let f = \case
                     IEVar _ n _ -> IEVar Nothing n Nothing
                     IEThingAbs _ _ _ -> new
-                    IEThingAll x n _ -> IEThingAll x n Nothing
+                    IEThingAll x ns n _ -> IEThingAll x ns n Nothing
                     IEThingWith _ n wildcard g _ ->
                       case new of
                         IEVar _ _ _ ->
                           error "Ormolu.Imports broken presupposition"
                         IEThingAbs x _ _ ->
                           IEThingWith (x, noAnn) n wildcard g Nothing
-                        IEThingAll x n' _ ->
-                          IEThingAll x n' Nothing
+                        IEThingAll x ns' n' _ ->
+                          IEThingAll x ns' n' Nothing
                         IEThingWith x n' wildcard' g' _ ->
                           let combinedWildcard =
                                 case (wildcard, wildcard') of
@@ -243,10 +244,12 @@ normalizeLies = sortOn (getIewn . unLoc) . M.elems . foldl' combine M.empty
                                 combinedWildcard
                                 (normalizeWNames (g <> g'))
                                 Nothing
+                        IEWholeNamespace {} -> new
                         IEModuleContents _ _ -> notImplemented "IEModuleContents"
                         IEGroup NoExtField _ _ -> notImplemented "IEGroup"
                         IEDoc NoExtField _ -> notImplemented "IEDoc"
                         IEDocNamed NoExtField _ -> notImplemented "IEDocNamed"
+                    IEWholeNamespace {} -> new
                     IEModuleContents _ _ -> notImplemented "IEModuleContents"
                     IEGroup NoExtField _ _ -> notImplemented "IEGroup"
                     IEDoc NoExtField _ -> notImplemented "IEDoc"
@@ -256,19 +259,27 @@ normalizeLies = sortOn (getIewn . unLoc) . M.elems . foldl' combine M.empty
 
 -- | A wrapper for @'IEWrappedName' 'GhcPs'@ that allows us to define an
 -- 'Ord' instance for it.
-newtype IEWrappedNameOrd = IEWrappedNameOrd (IEWrappedName GhcPs)
+newtype IEWrappedNameOrd
+  = IEWrappedNameOrd (Either Int (IEWrappedName GhcPs))
   deriving (Eq)
 
 instance Ord IEWrappedNameOrd where
-  compare (IEWrappedNameOrd x) (IEWrappedNameOrd y) = compareIewn x y
+  compare (IEWrappedNameOrd (Left a)) (IEWrappedNameOrd (Left b)) = compare a b
+  compare (IEWrappedNameOrd (Left _)) (IEWrappedNameOrd (Right _)) = LT
+  compare (IEWrappedNameOrd (Right _)) (IEWrappedNameOrd (Left _)) = GT
+  compare (IEWrappedNameOrd (Right x)) (IEWrappedNameOrd (Right y)) = compareIewn x y
 
 -- | Project @'IEWrappedName' 'GhcPs'@ from @'IE' 'GhcPs'@.
 getIewn :: IE GhcPs -> IEWrappedNameOrd
 getIewn = \case
-  IEVar _ x _ -> IEWrappedNameOrd (unLoc x)
-  IEThingAbs _ x _ -> IEWrappedNameOrd (unLoc x)
-  IEThingAll _ x _ -> IEWrappedNameOrd (unLoc x)
-  IEThingWith _ x _ _ _ -> IEWrappedNameOrd (unLoc x)
+  IEVar _ x _ -> IEWrappedNameOrd (Right (unLoc x))
+  IEThingAbs _ x _ -> IEWrappedNameOrd (Right (unLoc x))
+  IEThingAll _ _ x _ -> IEWrappedNameOrd (Right (unLoc x))
+  IEThingWith _ x _ _ _ -> IEWrappedNameOrd (Right (unLoc x))
+  IEWholeNamespace _ ns -> IEWrappedNameOrd $ Left $ case ns of
+    NoNamespaceSpecifier _ -> 0
+    TypeNamespaceSpecifier _ -> 1
+    DataNamespaceSpecifier _ -> 2
   IEModuleContents _ _ -> notImplemented "IEModuleContents"
   IEGroup NoExtField _ _ -> notImplemented "IEGroup"
   IEDoc NoExtField _ -> notImplemented "IEDoc"

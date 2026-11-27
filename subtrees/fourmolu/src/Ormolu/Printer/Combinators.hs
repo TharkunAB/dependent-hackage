@@ -143,13 +143,13 @@ located ::
   (a -> R ()) ->
   R ()
 located (L l' a) f = case locA l' of
-  UnhelpfulSpan _ -> f a
   RealSrcSpan l _ -> do
     recordVisitedSpan l
     spitPrecedingComments l
     withEnclosingSpan l $
       switchLayout [RealSrcSpan l Strict.Nothing] (f a)
     spitFollowingComments l
+  _ -> f a
 
 -- | Give an empty bracketed construct something for a comment written
 -- inside it to attach to.

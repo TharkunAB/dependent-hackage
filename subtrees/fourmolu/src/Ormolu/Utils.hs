@@ -17,6 +17,7 @@ module Ormolu.Utils
     groupBy',
     textToStringBuffer,
     ghcModuleNameToCabal,
+    hsModuleNameToCabal,
   )
 where
 
@@ -40,8 +41,9 @@ import GHC.ForeignPtr (mallocPlainForeignPtrBytes)
 import GHC.Hs hiding (ModuleName)
 import GHC.IO.Unsafe (unsafePerformIO)
 import GHC.Types.SrcLoc
+import GHC.Unit.Module.Name qualified as GHC
 import GHC.Utils.Outputable (Outputable (..))
-import Language.Haskell.Syntax.Module.Name qualified as GHC
+import Language.Haskell.Syntax.Module.Name (HsModuleName, hsModuleNameString)
 
 -- | Relative positions in a list.
 data RelativePos
@@ -82,11 +84,11 @@ showOutputable = showSDoc baseDynFlags . ppr
 -- fragment emit documentation?
 containsHaddocks :: (Data a) => a -> Bool
 containsHaddocks =
-  not . null . listify (const True :: HsDocString -> Bool)
+  not . null . listify (const True :: HsDocString GhcPs -> Bool)
 
 -- | Split and normalize a doc string. The result is a list of lines that
 -- make up the comment.
-splitDocString :: HsDocString -> [Text]
+splitDocString :: HsDocString GhcPs -> [Text]
 splitDocString docStr =
   case r of
     [] -> [""]
@@ -144,6 +146,7 @@ incSpanLine i = \case
            in mkRealSrcLoc file (line + i) col
      in RealSrcSpan (mkRealSrcSpan (incLine start) (incLine end)) Strict.Nothing
   UnhelpfulSpan x -> UnhelpfulSpan x
+  other -> other
 
 -- | Do two declarations have a blank between them?
 separatedByBlank :: (a -> SrcSpan) -> a -> a -> Bool
@@ -190,3 +193,7 @@ textToStringBuffer txt = unsafePerformIO $ do
 -- | Convert GHC's 'ModuleName' into the one used by Cabal.
 ghcModuleNameToCabal :: GHC.ModuleName -> ModuleName
 ghcModuleNameToCabal = ModuleName.fromString . GHC.moduleNameString
+
+-- | Convert syntax 'HsModuleName' into the one used by Cabal.
+hsModuleNameToCabal :: HsModuleName -> ModuleName
+hsModuleNameToCabal = ModuleName.fromString . hsModuleNameString

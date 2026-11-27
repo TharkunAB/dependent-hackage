@@ -14,9 +14,12 @@ import Control.Monad
 import Data.Choice (pattern Isn't, pattern With)
 import Data.Choice qualified as Choice
 import Data.Generics.Schemes (listify)
+import Data.Maybe (fromMaybe)
 import GHC.Hs hiding (comment)
 import GHC.LanguageExtensions (Extension (ImplicitPrelude))
+import GHC.Parser.Annotation (EpToken (..), getEpTokenSrcSpan, noAnnSrcSpan)
 import GHC.Types.SrcLoc
+import Language.Haskell.Syntax.Module.Name (HsModuleName)
 import Ormolu.Config
 import Ormolu.Imports (normalizeImports)
 import Ormolu.Imports.Grouping (GroupImportsOpts (..))
@@ -42,10 +45,12 @@ p_hsModule ::
   R ()
 p_hsModule mstackHeader pragmas hsmod@HsModule {..} = do
   let XModulePs {..} = hsmodExt
+      AnnsModule {am_exports = (openParen, closeParen, _)} = anns hsmodAnn
+      exportsSpan = combineSrcSpans (getEpTokenSrcSpan openParen) (getEpTokenSrcSpan closeParen)
       deprecSpan = maybe [] (pure . getLocA) hsmodDeprecMessage
-      exportSpans = maybe [] (pure . getLocA) hsmodExports
+      exportSpans = maybe [] (const [exportsSpan | isGoodSrcSpan exportsSpan]) hsmodExports
   switchLayout (deprecSpan <> exportSpans) $
-    enterMultilineLayoutIfContainsDocEntries (maybe [] unLoc hsmodExports) $ do
+    enterMultilineLayoutIfContainsDocEntries (fromMaybe [] hsmodExports) $ do
       forM_ mstackHeader $ \(L spn comment) -> do
         spitCommentNow SlotFloating spn comment
         newline
@@ -86,7 +91,7 @@ p_hsModule mstackHeader pragmas hsmod@HsModule {..} = do
           implicitPrelude
           imports
 
-p_hsModuleHeader :: HsModule GhcPs -> LocatedA ModuleName -> R ()
+p_hsModuleHeader :: HsModule GhcPs -> LocatedA HsModuleName -> R ()
 p_hsModuleHeader HsModule {hsmodExt = XModulePs {..}, ..} moduleName = do
   located moduleName $ \name -> do
     poHStyle <-
@@ -106,7 +111,7 @@ p_hsModuleHeader HsModule {hsmodExt = XModulePs {..}, ..} moduleName = do
         case (hsmodDeprecMessage, hsmodExports) of
           _ | not isDiffFriendly -> breakpoint
           (Nothing, _) -> space
-          (Just _, Just exports) | (not . isOneLineSpan) (getLocA exports) -> space
+          (Just _, Just _) | isGoodSrcSpan exportsSpan, (not . isOneLineSpan) exportsSpan -> space
           _ -> breakpoint
       breakpointBeforeWhere
         | not isRespectful = breakpointBeforeExportList
@@ -116,25 +121,21 @@ p_hsModuleHeader HsModule {hsmodExt = XModulePs {..}, ..} moduleName = do
 
   case hsmodExports of
     Nothing -> return ()
-    Just l -> do
+    Just exports -> do
       breakpointBeforeExportList
-      located l $ \exports -> do
-        when (null exports) $ locatedEmpty (locA l)
-        inci (p_hsmodExports exports)
+      located (L (noAnnSrcSpan exportsSpan :: SrcSpanAnnA) exports) $ \es -> do
+        when (null es) $ locatedEmpty exportsSpan
+        inci (p_hsmodExports es)
 
   breakpointBeforeWhere
   txt "where"
   newline
   where
-    AnnsModule {am_sig, am_mod, am_where} = anns hsmodAnn
-    mCloseParen = do
-      AnnList {al_brackets} <- anns . getLoc <$> hsmodExports
-      case al_brackets of
-        ListParens _ closeParen -> pure closeParen
-        _ -> error "Unexpectedly got a different kind of bracket in module export list"
-    isOnSameLine = curry $ \case
-      (EpTok token1, EpTok token2) ->
-        let loc1 = epaLocationRealSrcSpan token1
-            loc2 = epaLocationRealSrcSpan token2
-         in srcSpanEndLine loc1 == srcSpanStartLine loc2
-      _ -> False
+    AnnsModule {am_sig, am_mod, am_where, am_exports = (openParen, closeParen, _)} = anns hsmodAnn
+    exportsSpan = combineSrcSpans (getEpTokenSrcSpan openParen) (getEpTokenSrcSpan closeParen)
+    mCloseParen = closeParen <$ hsmodExports
+    isOnSameLine (EpTok token1) (EpTok token2)
+      | RealSrcSpan loc1 _ <- locA token1,
+        RealSrcSpan loc2 _ <- locA token2 =
+          srcSpanEndLine loc1 == srcSpanStartLine loc2
+    isOnSameLine _ _ = False

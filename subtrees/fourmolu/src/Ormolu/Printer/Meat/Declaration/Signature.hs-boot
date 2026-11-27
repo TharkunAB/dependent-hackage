@@ -6,9 +6,9 @@ module Ormolu.Printer.Meat.Declaration.Signature
 where
 
 import GHC.Hs
-import GHC.Types.Basic
+import Language.Haskell.Syntax.Binds.InlinePragma (Activation)
 import Ormolu.Printer.Combinators
 
 p_sigDecl :: Sig GhcPs -> R ()
 p_typeAscription :: LHsSigType GhcPs -> R ()
-p_activation :: Activation -> R ()
+p_activation :: Activation GhcPs -> R ()

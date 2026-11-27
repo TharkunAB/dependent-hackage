@@ -22,7 +22,9 @@ module Ormolu.Printer.Meat.Common
     p_hsDocName,
     p_sourceText,
     p_namespaceSpec,
-    p_hsMultAnn,
+    p_hsModifier,
+    p_hsModifiers,
+    p_hsModifiedFunArr,
     p_arrow,
     getIsFourmoluMultiHaddockPrintStyle,
   )
@@ -38,7 +40,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Data.FastString
-import GHC.Hs (ConDecl (..), LConDecl)
+import GHC.Hs (ConDecl (..), LConDecl, LHsModifierOf)
 import GHC.Hs.Binds
 import GHC.Hs.Doc
 import GHC.Hs.Extension (GhcPs)
@@ -50,7 +52,8 @@ import GHC.Types.Name.Occurrence (OccName (..), occNameString)
 import GHC.Types.Name.Reader
 import GHC.Types.SourceText
 import GHC.Types.SrcLoc
-import Language.Haskell.Syntax.Module.Name
+import GHC.Unit.Module.Name (ModuleName)
+import Language.Haskell.Syntax.Module.Name (HsModuleName, hsModuleNameString)
 import Ormolu.Config
 import Ormolu.Parser.CommentStream (Comment, isMultilineComment, unComment)
 import Ormolu.Printer.Combinators
@@ -65,14 +68,14 @@ data FamilyStyle
 
 -- | Output the name of the module-like entity, preceded by the correct
 -- prefix (@module@ or @signature@).
-p_hsmodName :: ModuleName -> R ()
+p_hsmodName :: HsModuleName -> R ()
 p_hsmodName mname = do
   sourceType <- askSourceType
   txt $ case sourceType of
     ModuleSource -> "module"
     SignatureSource -> "signature"
   space
-  atom mname
+  txt (T.pack (hsModuleNameString mname))
 
 p_ieWrappedName :: IEWrappedName GhcPs -> R ()
 p_ieWrappedName = \case
@@ -254,12 +257,12 @@ p_hsDocWith poHStyle hstyle needsNewline mayShareLine ldoc = do
       then breakpoint
       else newline
   case getLoc ldoc of
-    UnhelpfulSpan _ ->
+    RealSrcSpan spn _ -> setLastEmitted (LastEmittedHaddock spn)
+    _ ->
       -- It's often the case that the comment itself doesn't have a span
       -- attached to it, and instead its location can be obtained from the
       -- nearest enclosing span.
       getEnclosingSpan >>= mapM_ (setLastEmitted . LastEmittedHaddock)
-    RealSrcSpan spn _ -> setLastEmitted (LastEmittedHaddock spn)
   where
     docStringLines = getDocStringLines ldoc
     haddockDelim =
@@ -367,29 +370,32 @@ p_sourceText = \case
   NoSourceText -> pure ()
   SourceText s -> atom @FastString s
 
-p_namespaceSpec :: NamespaceSpecifier -> R ()
+p_namespaceSpec :: NamespaceSpecifier GhcPs -> R ()
 p_namespaceSpec = \case
-  NoNamespaceSpecifier -> pure ()
+  NoNamespaceSpecifier _ -> pure ()
   TypeNamespaceSpecifier _ -> txt "type" *> space
   DataNamespaceSpecifier _ -> txt "data" *> space
 
-p_hsMultAnn :: (mult -> R ()) -> HsMultAnnOf mult GhcPs -> R ()
-p_hsMultAnn p_mult = \case
-  HsUnannotated _ -> pure ()
-  HsLinearAnn _ -> txt "%1"
-  HsExplicitMult _ mult -> txt "%" *> p_mult mult
+p_hsModifier :: (mult -> R ()) -> HsModifierOf mult GhcPs -> R ()
+p_hsModifier p_mult (HsModifier _ mult) = txt "%" *> p_mult mult
 
--- | Like 'p_hsMultAnn', except specifically for arrows, taking -XUnicodeSyntax
+p_hsModifiers :: (mult -> R ()) -> [LHsModifierOf mult GhcPs] -> R ()
+p_hsModifiers p_mult = sep space (located' (p_hsModifier p_mult))
+
+p_hsModifiedFunArr :: (mult -> R ()) -> HsModifiedFunArrOf mult GhcPs -> R ()
+p_hsModifiedFunArr p_mult (HsModifiedFunArr _ mods _) =
+  p_hsModifiers p_mult mods
+
+-- | Like 'p_hsModifiedFunArr', except specifically for arrows, taking -XUnicodeSyntax
 --   into account.
-p_arrow :: (mult -> R ()) -> HsMultAnnOf mult GhcPs -> R ()
-p_arrow p_mult = \case
-  HsUnannotated _ -> token'rarrow
-  HsLinearAnn _ -> token'lolly
-  HsExplicitMult _ mult -> do
-    txt "%"
-    p_mult mult
+p_arrow :: (mult -> R ()) -> HsModifiedFunArrOf mult GhcPs -> R ()
+p_arrow p_mult (HsModifiedFunArr _ mods arr) = do
+  unless (null mods) $ do
+    p_hsModifiers p_mult mods
     space
-    token'rarrow
+  case arr of
+    HsStandardArr _ -> token'rarrow
+    HsLinearArr _ -> token'lolly
 
 {----- Fourmolu: HaddockPrintStyle -----}
 

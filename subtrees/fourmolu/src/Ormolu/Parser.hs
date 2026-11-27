@@ -27,7 +27,7 @@ import Data.Generics hiding (orElse)
 import Data.List qualified as L
 import Data.List.NonEmpty qualified as NE
 import Data.Text (Text)
-import GHC.Builtin.Names (mAIN_NAME)
+import GHC.Builtin.Modules (mAIN_NAME)
 import GHC.Data.Bag (bagToList)
 import GHC.Data.EnumSet qualified as EnumSet
 import GHC.Data.FastString qualified as GHC
@@ -50,6 +50,7 @@ import GHC.Utils.Error
 import GHC.Utils.Exception (ExceptionMonad)
 import GHC.Utils.Logger (initLogger)
 import GHC.Utils.Panic qualified as GHC
+import GHC.Unit.Module.Name (hsModuleName)
 import Ormolu.Config
 import Ormolu.Config.Gen (SingleConstraintParens (..))
 import Ormolu.Exception
@@ -211,7 +212,7 @@ normalizeModule _ Config {..} hsmod =
                 mfilter (not . isBlankDocString) (hsmodHaddockModHeader (hsmodExt hsmod))
             },
         hsmodExports =
-          (fmap . fmap) (filter (not . isBlankDocIE . unLoc)) (hsmodExports hsmod)
+          fmap (filter (not . isBlankDocIE . unLoc)) (hsmodExports hsmod)
       }
   where
     isBlankDocString = all isSpace . renderHsDocString . hsDocString . unLoc
@@ -243,21 +244,29 @@ normalizeModule _ Config {..} hsmod =
     -- For constraint contexts (both in types and in expressions), normalize
     -- parentheses as decided in https://github.com/tweag/ormolu/issues/264.
     patchContext :: LHsContext GhcPs -> LHsContext GhcPs
-    patchContext = fmap $ \case
-      [x@(L _ (HsParTy _ inner))]
-        | L _ HsForAllTy {} <- inner -> [x]
-        | L _ HsQualTy {} <- inner -> [x]
-        | L _ HsIParamTy {} <- inner -> [x]
-        | ConstraintNever <- constraintParens -> [inner]
-        | otherwise -> [x]
-      [x@(L lx _)]
-        | ConstraintAlways <- constraintParens -> [L lx (HsParTy noAnn x)]
-        | otherwise -> [x]
-      xs -> xs
+    patchContext = fmap $ \(HsContext ext xs0) ->
+      HsContext ext $ case xs0 of
+        [x@(L _ (HsParTy _ inner))]
+          | L _ HsForAllTy {} <- inner -> [x]
+          | L _ HsForEachTy {} <- inner -> [x]
+          | L _ HsQualTy {} <- inner -> [x]
+          | L _ HsIParamTy {} <- inner -> [x]
+          | L _ (XHsType HsTypeExists {}) <- inner -> [x]
+          | L _ (XHsType HsTypeSome {}) <- inner -> [x]
+          | L _ (XHsType HsTypeLambda {}) <- inner -> [x]
+          | L _ (XHsType HsTypeLet {}) <- inner -> [x]
+          | L _ (XHsType HsTypeCase {}) <- inner -> [x]
+          | ConstraintNever <- constraintParens -> [inner]
+          | otherwise -> [x]
+        [x@(L lx _)]
+          | ConstraintAlways <- constraintParens -> [L lx (HsParTy noAnn x)]
+          | otherwise -> [x]
+        xs -> xs
     patchExprContext :: LHsExpr GhcPs -> LHsExpr GhcPs
     patchExprContext = fmap $ \case
-      x@(HsQual _ (L _ [L _ HsPar {}]) _) -> x
-      HsQual l0 (L l1 [x@(L lx _)]) e -> HsQual l0 (L l1 [L lx (HsPar noAnn x)]) e
+      x@(HsQual _ (L _ (HsContext _ [L _ HsPar {}])) _) -> x
+      HsQual l0 (L l1 (HsContext ext [x@(L lx _)])) e ->
+        HsQual l0 (L l1 (HsContext ext [L lx (HsPar noAnn x)])) e
       x -> x
     constraintParens = runIdentity (poSingleConstraintParens cfgPrinterOpts)
 
@@ -300,7 +309,8 @@ manualExts =
     OverloadedRecordUpdate, -- qualified fields are not supported
     OverloadedLabels, -- a#b is parsed differently
     ExtendedLiterals, -- 1#Word32 is parsed differently
-    MultilineStrings -- """""" is parsed differently
+    MultilineStrings, -- """""" is parsed differently
+    DependentTypes -- steals foreach, exists, and some in types
   ]
 
 -- | Run a 'GHC.P' computation.
@@ -341,6 +351,7 @@ parsePragmasIntoDynFlags flags extraOpts filepath input =
     let (_warnings, fileOpts) =
           GHC.getOptions
             (initParserOpts flags)
+            (GHC.initSourceErrorContext flags)
             (supportedLanguagePragmas flags)
             input
             filepath
@@ -378,15 +389,18 @@ parseImports flags implicitPrelude filepath input =
               then Left (showOutputable (GHC.GhcPsMessage <$> errors))
               else
                 let hsmod = unLoc rdr_module
-                    mmoduleName = hsmodName hsmod
+                    mmoduleName = fmap hsModuleName <$> hsmodName hsmod
                     main_loc = srcLocSpan (mkSrcLoc (GHC.mkFastString filepath) 1 1)
                     mod' = mmoduleName `orElse` L (GHC.noAnnSrcSpan main_loc) mAIN_NAME
                     explicitImports = hsmodImports hsmod
+                    flags' =
+                      if Choice.toBool implicitPrelude
+                        then xopt_set flags ImplicitPrelude
+                        else xopt_unset flags ImplicitPrelude
                     implicitImports =
-                      GHC.mkPrelImports
+                      GHC.mkImplicitImports
+                        flags'
                         (unLoc mod')
-                        main_loc
-                        (Choice.toBool implicitPrelude)
                         explicitImports
                  in Right (explicitImports ++ implicitImports)
   where

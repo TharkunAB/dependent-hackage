@@ -19,7 +19,10 @@ import Data.List (inits)
 import GHC.Hs
 import GHC.LanguageExtensions.Type
 import GHC.Types.PkgQual
+import GHC.Types.SourceText (SourceText (..))
 import GHC.Types.SrcLoc
+import Language.Haskell.Syntax.Module.Name (hsModuleNameString)
+import Data.Text qualified as T
 import Ormolu.Config
 import Ormolu.Printer.Combinators
 import Ormolu.Printer.Meat.Common
@@ -60,10 +63,12 @@ p_hsmodImport ImportDecl {..} = do
   space
   case ideclPkgQual of
     NoRawPkgQual -> return ()
-    RawPkgQual slit -> atom slit
+    RawPkgQual srcTxt fs -> case srcTxt of
+      SourceText stxt -> p_sourceText (SourceText stxt)
+      NoSourceText -> txt "\"" *> atom fs *> txt "\""
   space
   inci $ do
-    located ideclName atom
+    located ideclName (txt . T.pack . hsModuleNameString)
     space
     case ideclLevelSpec of
       LevelStylePost l -> p_declLevel l
@@ -77,18 +82,17 @@ p_hsmodImport ImportDecl {..} = do
         space
         txt "as"
         space
-        located l atom
+        located l (txt . T.pack . hsModuleNameString)
     space
     case ideclImportList of
       Nothing -> return ()
-      Just (hiding, L listLoc xs) -> do
+      Just (hiding, xs) -> do
         case hiding of
           Exactly -> pure ()
           EverythingBut -> txt "hiding"
         breakIfNotDiffFriendly
         parens' True $ do
           layout <- getLayout
-          when (null xs) $ locatedEmpty (locA listLoc)
           sep
             breakpoint
             (\(p, l) -> sitcc (located l (p_lie layout False p)))
@@ -112,12 +116,17 @@ p_lie encLayout isAllPrevDoc relativePos = \case
     withComma $
       located l1 p_ieWrappedName
     p_exportDoc exportDoc
-  IEThingAll _ l1 exportDoc -> do
+  IEThingAll _ ns l1 exportDoc -> do
     withComma $ do
+      p_namespaceSpec ns
       located l1 p_ieWrappedName
       space
       txt "(..)"
     p_exportDoc exportDoc
+  IEWholeNamespace _ ns ->
+    withComma $ do
+      p_namespaceSpec ns
+      txt ".."
   IEThingWith _ l1 w xs exportDoc -> sitcc $ do
     withComma $ do
       located l1 p_ieWrappedName
@@ -190,8 +199,9 @@ ieExportDoc :: IE GhcPs -> Maybe (ExportDoc GhcPs)
 ieExportDoc = \case
   IEVar _ _ doc -> doc
   IEThingAbs _ _ doc -> doc
-  IEThingAll _ _ doc -> doc
+  IEThingAll _ _ _ doc -> doc
   IEThingWith _ _ _ _ doc -> doc
+  IEWholeNamespace {} -> Nothing
   IEModuleContents {} -> Nothing
   IEGroup {} -> Nothing
   IEDoc {} -> Nothing

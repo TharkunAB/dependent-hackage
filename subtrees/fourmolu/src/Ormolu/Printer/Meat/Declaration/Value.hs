@@ -33,15 +33,19 @@ import Data.List.NonEmpty qualified as NE
 import Data.Maybe
 import Data.Text (Text)
 import Data.Text qualified as Text
+import GHC.Data.FastString (mkFastString)
 import GHC.Data.Strict qualified as Strict
 import GHC.Hs
 import GHC.LanguageExtensions.Type (Extension (NegativeLiterals))
+import GHC.Parser.Annotation (EpLayout (..), EpToken (..), noAnnSrcSpan, noEpTok)
 import GHC.Types.Basic
 import GHC.Types.Fixity
 import GHC.Types.Name.Reader
 import GHC.Types.SourceText
 import GHC.Types.SrcLoc
 import Language.Haskell.Syntax.Basic
+import Language.Haskell.Syntax.Module.Name (hsModuleNameString)
+import Language.Haskell.Syntax.Text (unpackHText)
 import Ormolu.Config
 import Ormolu.Printer.Combinators
 import Ormolu.Printer.Internal (sitccIfTrailing)
@@ -70,8 +74,8 @@ data GroupStyle
 p_valDecl :: HsBind GhcPs -> R ()
 p_valDecl = \case
   FunBind _ funId funMatches -> p_funBind funId funMatches
-  PatBind _ pat multAnn grhss ->
-    p_match PatternBind False multAnn NoSrcStrict [pat] grhss
+  PatBind _ pat patMods grhss ->
+    p_match PatternBind False patMods NoSrcStrict [pat] grhss
   VarBind {} -> notImplemented "VarBinds" -- introduced by the type checker
   PatSynBind _ psb -> p_patSynBind psb
 
@@ -118,7 +122,7 @@ p_matchGroup' placer render style mg@MG {..} = do
         render
         (adjustMatchGroupStyle m style)
         (isInfixMatch m)
-        (HsUnannotated EpPatBind)
+        []
         (matchStrictness m)
         -- We use the spans of the individual patterns.
         (unLoc m_pats)
@@ -148,8 +152,8 @@ p_match ::
   MatchGroupStyle ->
   -- | Is this an infix match?
   Bool ->
-  -- | Multiplicity annotation
-  HsMultAnn GhcPs ->
+  -- | Modifiers
+  [LHsModifier GhcPs] ->
   -- | Strictness prefix (FunBind)
   SrcStrictness ->
   -- | Argument patterns
@@ -169,8 +173,8 @@ p_match' ::
   MatchGroupStyle ->
   -- | Is this an infix match?
   Bool ->
-  -- | Multiplicity annotation
-  HsMultAnn GhcPs ->
+  -- | Modifiers
+  [LHsModifier GhcPs] ->
   -- | Strictness prefix (FunBind)
   SrcStrictness ->
   -- | Argument patterns
@@ -178,7 +182,7 @@ p_match' ::
   -- | Equations
   GRHSs GhcPs (LocatedA body) ->
   R ()
-p_match' placer render style isInfix multAnn strictness m_pats GRHSs {..} = do
+p_match' placer render style isInfix patMods strictness m_pats GRHSs {..} = do
   -- Normally, since patterns may be placed in a multi-line layout, it is
   -- necessary to bump indentation for the pattern group so that it's more
   -- indented than the function name. This in turn means that indentation for
@@ -186,11 +190,9 @@ p_match' placer render style isInfix multAnn strictness m_pats GRHSs {..} = do
   -- would start with two indentation steps applied, which is ugly, so we
   -- need to be a bit more clever here and bump the indentation level only
   -- when the pattern group is multiline.
-  p_hsMultAnn (located' p_hsType) multAnn
-  case multAnn of
-    HsUnannotated {} -> pure ()
-    HsLinearAnn {} -> space
-    HsExplicitMult {} -> space
+  unless (null patMods) $ do
+    p_hsModifiers (located' p_hsType) patMods
+    space
   case strictness of
     NoSrcStrict -> return ()
     SrcStrict -> txt "!"
@@ -282,20 +284,20 @@ p_match' placer render style isInfix multAnn strictness m_pats GRHSs {..} = do
           breakpoint
           (located' (p_grhs' placement placer render groupStyle))
           (NE.toList grhssGRHSs)
-      localBindsWhereSpan = case grhssLocalBinds of
-        HsValBinds (EpAnn {anns = AnnList {al_rest}}) _ ->
-          locA al_rest
-        HsIPBinds (EpAnn {anns = AnnList {al_rest}}) _ ->
-          locA al_rest
+      localBindsWhereSpan = case unLoc grhssLocalBinds of
+        HsValBinds (_, epWhere) _ ->
+          getEpTokenSrcSpan epWhere
+        HsIPBinds (_, epWhere) _ ->
+          getEpTokenSrcSpan epWhere
         EmptyLocalBinds _ -> noSrcSpan
       p_where = do
-        unless (eqEmptyLocalBinds grhssLocalBinds) $ do
+        unless (eqEmptyLocalBinds (unLoc grhssLocalBinds)) $ do
           breakpoint
           indentWhere <- getPrinterOpt poIndentWheres
           bool (inciByFrac (-1 / 2)) id indentWhere $ do
             located (L localBindsWhereSpan ()) $ \_ -> txt "where"
           breakpoint
-          inciIf indentWhere $ p_hsLocalBinds grhssLocalBinds
+          inciIf indentWhere $ located grhssLocalBinds p_hsLocalBinds
   inciIf indentBody $ do
     unless (length grhssGRHSs > 1) $
       case style of
@@ -413,7 +415,6 @@ withSpacing ::
   R ()
 withSpacing f l = located l $ \x -> do
   case getLocA l of
-    UnhelpfulSpan _ -> f x
     RealSrcSpan currentSpn _ -> do
       (lastEmittedSpan <$> getLastEmitted) >>= \case
         -- We deal with blank lines between statements here. The last thing
@@ -431,12 +432,13 @@ withSpacing f l = located l $ \x -> do
         LastEmittedHaddock _ -> return ()
         LastEmittedComment _ -> return ()
         _ -> setLastEmitted (LastEmittedStatement currentSpn)
+    _ -> f x
 
 p_stmt :: Stmt GhcPs (LHsExpr GhcPs) -> R ()
 p_stmt = p_stmt' N exprPlacement (p_hsExpr' NotApplicand)
 
 p_stmt' ::
-  ( Anno [LStmt GhcPs (XRec GhcPs body)] ~ SrcSpanAnnLW,
+  ( Anno [LStmt GhcPs (XRec GhcPs body)] ~ SrcSpanAnnA,
     Anno (Stmt GhcPs (XRec GhcPs body)) ~ SrcSpanAnnA,
     Anno body ~ SrcSpanAnnA
   ) =>
@@ -502,7 +504,7 @@ p_stmt' s placer render = \case
     sitcc . located recS_stmts $ sepSemi (withSpacing (p_stmt' s placer render))
 
 p_stmts ::
-  ( Anno [LStmt GhcPs (XRec GhcPs body)] ~ SrcSpanAnnLW,
+  ( Anno [LStmt GhcPs (XRec GhcPs body)] ~ SrcSpanAnnA,
     Anno (Stmt GhcPs (XRec GhcPs body)) ~ SrcSpanAnnA,
     Anno body ~ SrcSpanAnnA
   ) =>
@@ -533,15 +535,17 @@ p_stmts s isApp placer render es = do
 
 p_hsLocalBinds :: HsLocalBinds GhcPs -> R ()
 p_hsLocalBinds = \case
-  HsValBinds epAnn (ValBinds _ binds lsigs) -> pseudoLocated epAnn $ do
+  HsValBinds (annList, _) (ValBinds _ valBinds) -> pseudoLocated annList $ do
     -- When in a single-line layout, there is a chance that the inner
     -- elements will also contain semicolons that will confuse the parser,
     -- so we request braces around every element except the last.
     br <- layoutToBraces <$> getLayout
     let items =
-          let injectLeft (L l x) = L l (Left x)
-              injectRight (L l x) = L l (Right x)
-           in (injectLeft <$> binds) ++ (injectRight <$> lsigs)
+          ( \case
+              VbBind (L l x) -> L l (Left x)
+              VbSig (L l x) -> L l (Right x)
+          )
+            <$> valBinds
         positionToBracing = \case
           SinglePos -> id
           FirstPos -> br
@@ -553,7 +557,7 @@ p_hsLocalBinds = \case
         items' = sortBy (leftmost_smallest `on` getLocA) items
     sitcc $ sepSemi p_item' (attachRelativePos items')
   HsValBinds _ _ -> notImplemented "HsValBinds"
-  HsIPBinds epAnn (IPBinds _ xs) -> pseudoLocated epAnn $ do
+  HsIPBinds (annList, _) (IPBinds _ xs) -> pseudoLocated annList $ do
     let p_ipBind (IPBind _ (L _ name) expr) = do
           atom @HsIPName name
           space
@@ -563,19 +567,19 @@ p_hsLocalBinds = \case
     sepSemi (located' p_ipBind) xs
   EmptyLocalBinds _ -> return ()
   where
-    -- HsLocalBinds is no longer wrapped in a Located (see the call sites
-    -- of p_hsLocalBinds). Hence, we introduce a manual Located, as we
-    -- depend on the layout being set correctly.
-    pseudoLocated = \case
-      EpAnn {anns = AnnList {al_anchor}}
-        | -- Excluding cases where there are no bindings.
-          not $ isZeroWidthSpan (locA al_anchor) ->
-            located (L al_anchor ()) . const
+    pseudoLocated AnnList {al_layout} = case al_layout of
+      EpExplicitBraces (EpTok open) (EpTok close)
+        | let s = combineSrcSpans (locA open) (locA close),
+          not (isZeroWidthSpan s) ->
+            located (L (noAnnSrcSpan s :: SrcSpanAnnA) ()) . const
+      EpVirtualBraces loc
+        | not (isZeroWidthSpan (locA loc)) ->
+            located (L (noAnnSrcSpan (locA loc) :: SrcSpanAnnA) ()) . const
       _ -> id
 
 p_dotFieldOcc :: DotFieldOcc GhcPs -> R ()
 p_dotFieldOcc =
-  p_rdrName . fmap (mkVarUnqual . field_label) . dfoLabel
+  p_rdrName . fmap (mkVarUnqual . mkFastString . unpackHText . field_label) . dfoLabel
 
 p_dotFieldOccs :: NonEmpty (DotFieldOcc GhcPs) -> R ()
 p_dotFieldOccs = sep (txt ".") p_dotFieldOcc . NE.toList
@@ -634,14 +638,14 @@ p_hsExpr' isApp s = \case
     p_sourceText sourceText
   HsIPVar _ (HsIPName name) -> do
     txt "?"
-    atom name
+    txt (Text.pack (unpackHText name))
   HsOverLit _ v -> atom (ol_val v)
   HsLit _ lit ->
     case lit of
       HsString (SourceText stxt) _ -> p_stringLit stxt
       HsStringPrim (SourceText stxt) _ -> p_stringLit stxt
-      HsMultilineString (SourceText stxt) _ -> p_stringLit stxt
       r -> atom r
+  HsQualLit _ qlit -> atom qlit
   HsLam _ variant mgroup ->
     p_lam isApp s variant exprPlacement p_hsExpr mgroup
   HsApp _ f x -> do
@@ -706,6 +710,12 @@ p_hsExpr' isApp s = \case
     inci $ do
       txt "@"
       located (hswc_body a) p_hsType
+  HsAppRetained _ e a -> do
+    located e p_hsExpr
+    breakpoint
+    inci $ do
+      txt "@"
+      braces N $ sitcc $ located a p_hsExpr
   OpApp _ x op y -> do
     modFixityMap <- askModuleFixityMap
     debug <- askDebug
@@ -773,7 +783,7 @@ p_hsExpr' isApp s = \case
     p_let (s == S) p_hsExpr letToken localBinds e
   HsDo _ doFlavor es -> do
     let doBody moduleName header = do
-          forM_ moduleName $ \m -> atom m *> txt "."
+          forM_ moduleName $ \m -> txt (Text.pack (hsModuleNameString m)) *> txt "."
           txt header
           p_stmts S isApp exprPlacement (p_hsExpr' NotApplicand) es
     case doFlavor of
@@ -874,6 +884,7 @@ p_hsExpr' isApp s = \case
     txt "type"
     space
     located hswc_body p_hsType
+  HsStar _ -> token'star
   HsHole holeKind -> case holeKind of
     HoleVar name -> p_rdrName name
     HoleError -> error "parse error"
@@ -1031,7 +1042,7 @@ p_patSynBind PSB {..} = do
             inciBody $ p_matchGroup (Function psb_id) mgroup
   txt "pattern"
   case psb_args of
-    PrefixCon xs -> do
+    PrefixCon _ xs -> do
       space
       p_rdrName psb_id
       inci $ do
@@ -1040,7 +1051,7 @@ p_patSynBind PSB {..} = do
           unless (null xs) breakpoint
           sitcc (sep breakpoint p_rdrName xs)
         rhs conSpans
-    RecCon xs -> do
+    RecCon _ xs -> do
       space
       p_rdrName psb_id
       inci $ do
@@ -1050,7 +1061,7 @@ p_patSynBind PSB {..} = do
           recordBraces $
             sep commaDel (p_rdrName . recordPatSynPatVar) xs
         rhs conSpans
-    InfixCon l r -> do
+    InfixCon _ l r -> do
       let conSpans = [getLocA l, getLocA r]
       switchLayout conSpans $ do
         space
@@ -1191,7 +1202,7 @@ p_let ::
   (body -> R ()) ->
   -- | Annotation for the `let` block
   EpToken "let" ->
-  HsLocalBinds GhcPs ->
+  LHsLocalBinds GhcPs ->
   LocatedA body ->
   R ()
 p_let inDo render letToken localBinds e = p_let' inDo letToken localBinds $ Just (located e render)
@@ -1202,11 +1213,11 @@ p_let' ::
   -- | Annotation for the `let` block
   EpToken "let" ->
   -- | Let bindings
-  HsLocalBinds GhcPs ->
+  LHsLocalBinds GhcPs ->
   -- | Optional 'in' body
   Maybe (R ()) ->
   R ()
-p_let' inDo letLoc localBinds mBody = do
+p_let' inDo letLoc lLocalBinds@(L _ localBinds) mBody = do
   letStyle <- getPrinterOpt poLetStyle
   inStyle <- getPrinterOpt poInStyle
   layout <- getLayout
@@ -1222,8 +1233,9 @@ p_let' inDo letLoc localBinds mBody = do
             fromMaybe True $ do
               letStartLine <-
                 case letLoc of
-                  EpTok loc -> pure . srcSpanStartLine . epaLocationRealSrcSpan $ loc
-                  NoEpTok -> Nothing
+                  EpTok loc
+                    | RealSrcSpan r _ <- locA loc -> pure $ srcSpanStartLine r
+                  _ -> Nothing
               localBindsStartLine <- localBindsEpAnns localBinds >>= epAnnsStartLine
               pure $
                 -- special case when let has zero local binds
@@ -1250,7 +1262,7 @@ p_let' inDo letLoc localBinds mBody = do
           else newline >> inci body
 
   sitcc $ do
-    block "let" (p_hsLocalBinds localBinds)
+    block "let" (located lLocalBinds p_hsLocalBinds)
 
     case mBody of
       Just body
@@ -1264,19 +1276,23 @@ p_let' inDo letLoc localBinds mBody = do
   where
     numLocalBinds =
       case localBinds of
-        HsValBinds _ (ValBinds _ binds sigs) -> length binds + length sigs
-        HsValBinds _ (XValBindsLR (NValBinds binds sigs)) -> length binds + length sigs
+        HsValBinds _ (ValBinds _ valBinds) -> length valBinds
+        HsValBinds _ (XValBindsLR (HsVBG binds sigs)) -> length binds + length sigs
         HsIPBinds _ (IPBinds _ binds) -> length binds
         EmptyLocalBinds _ -> 0
 
     localBindsEpAnns = \case
-      HsValBinds epanns _ -> Just epanns
-      HsIPBinds epanns _ -> Just epanns
+      HsValBinds (annList, _) _ -> Just annList
+      HsIPBinds (annList, _) _ -> Just annList
       EmptyLocalBinds _ -> Nothing
-    epAnnsStartLine epAnn =
-      case entry epAnn of
-        EpaSpan (RealSrcSpan r _) -> Just $ srcSpanStartLine r
-        _ -> Nothing
+    epAnnsStartLine AnnList {al_layout} =
+      let mspan = case al_layout of
+            EpExplicitBraces (EpTok open) _ -> Just (locA open)
+            EpVirtualBraces loc -> Just (locA loc)
+            EpNoLayout -> Nothing
+       in case mspan of
+            Just (RealSrcSpan r _) -> Just $ srcSpanStartLine r
+            _ -> Nothing
 
 p_pat :: Pat GhcPs -> R ()
 p_pat = p_pat' False
@@ -1311,11 +1327,11 @@ p_pat' inAsPat = \case
     p_unboxedSum S tag arity (located pat (p_pat' inAsPat))
   ConPat _ pat details ->
     case details of
-      PrefixCon xs -> sitcc $ do
+      PrefixCon _ xs -> sitcc $ do
         p_rdrName pat
         unless (null xs) breakpoint
         inci . sitcc $ sep breakpoint (sitcc . located' (p_pat' inAsPat)) xs
-      RecCon (HsRecFields _ fields dotdot) -> do
+      RecCon _ (HsRecFields _ fields dotdot) -> do
         p_rdrName pat
         breakpointPreRecordBrace
         let f = \case
@@ -1325,7 +1341,7 @@ p_pat' inAsPat = \case
           case dotdot of
             Nothing -> Just <$> fields
             Just (L _ (RecFieldsDotDot n)) -> (Just <$> take n fields) ++ [Nothing]
-      InfixCon l r -> do
+      InfixCon _ l r -> do
         switchLayout [getLocA l, getLocA r] $ do
           located l (p_pat' inAsPat)
           breakpoint
@@ -1341,6 +1357,7 @@ p_pat' inAsPat = \case
     inci (located pat (p_pat' inAsPat))
   SplicePat _ splice -> p_hsUntypedSplice DollarSplice splice
   LitPat _ p -> atom p
+  QualLitPat _ qlit -> atom qlit
   NPat _ v (isJust -> isNegated) _ -> do
     when isNegated $ do
       txt "-"
@@ -1362,6 +1379,10 @@ p_pat' inAsPat = \case
     space
     located ty p_hsType
   InvisPat _ tyPat -> p_tyPat tyPat
+  ModifiedPat _ mods pat -> do
+    p_hsModifiers (located' p_hsType) mods
+    space
+    located pat (p_pat' inAsPat)
 
 p_tyPat :: HsTyPat GhcPs -> R ()
 p_tyPat (HsTP _ ty) = txt "@" *> located ty p_hsType
@@ -1399,7 +1420,7 @@ p_hsUntypedSplice deco = \case
     txt "|"
     -- QuasiQuoters often rely on precise custom strings. We cannot do any
     -- formatting here without potentially breaking someone's code.
-    atom str
+    located str (txt . Text.pack . unpackHText)
     txt "|]"
 
 p_hsSpliceTH ::

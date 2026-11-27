@@ -15,13 +15,20 @@ import Ormolu.Printer.Combinators
 import Ormolu.Printer.Meat.Common
 import Ormolu.Printer.Meat.Declaration.Signature
 import Ormolu.Printer.Meat.Declaration.StringLiteral
+import Ormolu.Printer.Meat.Type (p_hsType)
 
 p_foreignDecl :: ForeignDecl GhcPs -> R ()
 p_foreignDecl = \case
-  fd@ForeignImport {fd_fi} -> do
+  fd@ForeignImport {fd_modifiers, fd_fi} -> do
+    unless (null fd_modifiers) $ do
+      p_hsModifiers (located' p_hsType) fd_modifiers
+      space
     p_foreignImport fd_fi
     p_foreignTypeSig fd
-  fd@ForeignExport {fd_fe} -> do
+  fd@ForeignExport {fd_modifiers, fd_fe} -> do
+    unless (null fd_modifiers) $ do
+      p_hsModifiers (located' p_hsType) fd_modifiers
+      space
     p_foreignExport fd_fe
     p_foreignTypeSig fd
 
@@ -65,7 +72,7 @@ p_foreignImport (CImport sourceText cCallConv safety _ _) = do
       p_stringLit lit
 
 p_foreignExport :: ForeignExport GhcPs -> R ()
-p_foreignExport (CExport sourceText (L loc (CExportStatic _ _ cCallConv))) = do
+p_foreignExport (CExport sourceText (L loc (CExportStatic _ cCallConv))) = do
   txt "foreign export"
   space
   located (L loc cCallConv) atom

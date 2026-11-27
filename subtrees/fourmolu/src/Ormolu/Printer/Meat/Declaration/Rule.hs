@@ -9,8 +9,8 @@ module Ormolu.Printer.Meat.Declaration.Rule
 where
 
 import GHC.Hs
-import GHC.Types.Basic
 import GHC.Types.SourceText
+import Language.Haskell.Syntax.Text (HText)
 import Ormolu.Printer.Combinators
 import Ormolu.Printer.Meat.Common
 import {-# SOURCE #-} Ormolu.Printer.Meat.Declaration.Signature
@@ -37,7 +37,7 @@ p_ruleDecl (HsRule _ ruleName activation ruleBndrs lhs rhs) = do
       breakpoint
       located rhs p_hsExpr
 
-p_ruleName :: RuleName -> R ()
+p_ruleName :: HText -> R ()
 p_ruleName name = atom (HsString NoSourceText name :: HsLit GhcPs)
 
 p_ruleBndrs :: RuleBndrs GhcPs -> R ()

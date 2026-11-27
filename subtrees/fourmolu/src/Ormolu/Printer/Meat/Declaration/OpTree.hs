@@ -1,5 +1,6 @@
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 -- | Printing of operator trees.
 module Ormolu.Printer.Meat.Declaration.OpTree
@@ -258,8 +259,8 @@ tyOpPlacement = \case
 
 -- | Convert an 'LHsType' containing an operator tree to the 'OpTree'
 -- intermediate representation.
-tyOpTree :: LHsType GhcPs -> OpTree (LHsType GhcPs) (LocatedN RdrName)
-tyOpTree (L _ (HsOpTy _ _ l op r)) =
+tyOpTree :: LHsType GhcPs -> OpTree (LHsType GhcPs) (LHsType GhcPs)
+tyOpTree (L _ (HsOpTy _ l op r)) =
   BinaryOpBranches (tyOpTree l) op (tyOpTree r)
 tyOpTree n = OpNode n
 
@@ -267,7 +268,7 @@ tyOpTree n = OpNode n
 p_tyOpTree ::
   -- | N-ary 'OpTree' to render, enhanced with information regarding
   -- operator fixity
-  OpTree (LHsType GhcPs) (OpInfo (LocatedN RdrName)) ->
+  OpTree (LHsType GhcPs) (OpInfo (LHsType GhcPs)) ->
   R ()
 p_tyOpTree (OpNode n) = located n p_hsType
 p_tyOpTree t@(OpBranches (firstExpr :| otherExprs) ops) = do
@@ -277,8 +278,14 @@ p_tyOpTree t@(OpBranches (firstExpr :| otherExprs) ops) = do
           firstExpr
           (last otherExprs)
       p_x = p_tyOpTree firstExpr
+      p_tyOp :: LHsType GhcPs -> R ()
+      p_tyOp = \case
+        L _ (HsTyVar _ IsPromoted opName) -> txt "'" *> p_rdrName opName
+        L _ (HsTyVar _ NotPromoted opName) -> p_rdrName opName
+        L _ (HsWildCardTy _) -> txt "`_`"
+        other -> located other p_hsType
       putOpsExprs (opi : ops') (expr : exprs') = do
-        let p_op = p_rdrName (opiOp opi)
+        let p_op = p_tyOp (opiOp opi)
             p_y = p_tyOpTree expr
         placeHanging
           placement

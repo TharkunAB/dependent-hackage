@@ -47,7 +47,9 @@ fakeSettings =
       sPlatformMisc = PlatformMisc {},
       sUnitSettings =
         UnitSettings
-          { unitSettings_baseUnitId = UnitId $ fsLit "ormolu"
+          { unitSettings_baseUnitId = UnitId $ fsLit "ormolu",
+            unitSettings_ghcUnitId = UnitId $ fsLit "ghc",
+            unitSettings_ghcInternalUnitId = UnitId $ fsLit "ghc-internal"
           },
       sToolSettings =
         ToolSettings

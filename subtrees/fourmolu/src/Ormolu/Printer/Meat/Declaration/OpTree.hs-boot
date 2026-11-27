@@ -25,9 +25,9 @@ p_cmdOpTree ::
   BracketStyle ->
   OpTree (LHsCmdTop GhcPs) (OpInfo (LHsExpr GhcPs)) ->
   R ()
-tyOpTree :: LHsType GhcPs -> OpTree (LHsType GhcPs) (LocatedN RdrName)
+tyOpTree :: LHsType GhcPs -> OpTree (LHsType GhcPs) (LHsType GhcPs)
 p_tyOpTree ::
-  OpTree (LHsType GhcPs) (OpInfo (LocatedN RdrName)) ->
+  OpTree (LHsType GhcPs) (OpInfo (LHsType GhcPs)) ->
   R ()
 getOpName :: HsExpr GhcPs -> Maybe RdrName
 getOpNameStr :: RdrName -> String

@@ -353,7 +353,11 @@ optsParserInfo =
         [ unwords $
             ["fourmolu", showVersion version]
               <> maybeToList $$(envQ @String "FOURMOLU_REV"),
+#ifdef VERSION_ghc_lib_parser
           "using ghc-lib-parser " ++ VERSION_ghc_lib_parser
+#else
+          "using ghc " ++ VERSION_ghc
+#endif
         ]
     exts :: Parser (a -> a)
     exts =

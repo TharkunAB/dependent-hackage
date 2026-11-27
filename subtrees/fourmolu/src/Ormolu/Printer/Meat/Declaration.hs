@@ -11,6 +11,7 @@ module Ormolu.Printer.Meat.Declaration
   )
 where
 
+import Control.Monad (unless)
 import Data.Choice (pattern Without)
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..), (<|))
@@ -138,7 +139,10 @@ p_tyClDecl :: FamilyStyle -> TyClDecl GhcPs -> R ()
 p_tyClDecl style = \case
   FamDecl _ x -> p_famDecl style x
   SynDecl {..} -> p_synDecl tcdLName tcdFixity tcdTyVars tcdRhs
-  DataDecl {..} ->
+  DataDecl {..} -> do
+    unless (null tcdModifiers) $ do
+      p_hsModifiers (located' p_hsType) tcdModifiers
+      space
     p_dataDecl
       Associated
       tcdLName
@@ -149,16 +153,13 @@ p_tyClDecl style = \case
       tcdDataDefn
   ClassDecl {..} ->
     p_classDecl
+      tcdModifiers
       tcdCtxt
       tcdLName
       tcdTyVars
       tcdFixity
       tcdFDs
-      tcdSigs
-      tcdMeths
-      tcdATs
-      tcdATDefs
-      tcdDocs
+      tcdDecls
 
 p_instDecl :: FamilyStyle -> InstDecl GhcPs -> R ()
 p_instDecl style = \case
@@ -209,8 +210,8 @@ declSeries ::
   Bool
 declSeries (L _ x) (L _ y) =
   case (x, y) of
-    ( SigD _ (TypeSig _ _ _),
-      SigD _ (TypeSig _ _ _)
+    ( SigD _ (TypeSig _ _ _ _),
+      SigD _ (TypeSig _ _ _ _)
       ) -> True
     _ -> False
 
@@ -263,8 +264,8 @@ pattern SCCPragma n <- SigD _ (SCCFunSig _ (L _ n) _)
 pattern AnnTypePragma n <- AnnD _ (HsAnnotation _ (TypeAnnProvenance (L _ n)) _)
 pattern AnnValuePragma n <- AnnD _ (HsAnnotation _ (ValueAnnProvenance (L _ n)) _)
 pattern Pattern n <- ValD _ (PatSynBind _ (PSB _ (L _ n) _ _ _))
-pattern DataDeclaration n <- TyClD _ (DataDecl _ (L _ n) _ _ _)
-pattern ClassDeclaration n <- TyClD _ (ClassDecl _ _ (L _ n) _ _ _ _ _ _ _ _)
+pattern DataDeclaration n <- TyClD _ (DataDecl _ _ (L _ n) _ _ _)
+pattern ClassDeclaration n <- TyClD _ (ClassDecl _ _ _ (L _ n) _ _ _ _)
 pattern KindSignature n <- KindSigD _ (StandaloneKindSig _ (L _ n) _)
 pattern FamilyDeclaration n <- TyClD _ (FamDecl _ (FamilyDecl _ _ _ (L _ n) _ _ _ _))
 pattern TypeSynonym n <- TyClD _ (SynDecl _ (L _ n) _ _ _)
@@ -295,7 +296,7 @@ pattern DocNext <- (DocD _ (DocCommentNext _))
 pattern DocPrev <- (DocD _ (DocCommentPrev _))
 
 sigRdrNames :: HsDecl GhcPs -> Maybe [RdrName]
-sigRdrNames (SigD _ (TypeSig _ ns _)) = Just $ map unLoc ns
+sigRdrNames (SigD _ (TypeSig _ _ ns _)) = Just $ map unLoc ns
 sigRdrNames (SigD _ (ClassOpSig _ _ ns _)) = Just $ map unLoc ns
 sigRdrNames (SigD _ (PatSynSig _ ns _)) = Just $ map unLoc ns
 sigRdrNames _ = Nothing
@@ -316,7 +317,7 @@ patSigRdrNames _ = Nothing
 warnSigRdrNames :: HsDecl GhcPs -> Maybe [RdrName]
 warnSigRdrNames (WarningD _ (Warnings _ ws)) = Just $
   flip concatMap ws $
-    \(L _ (Warning _ ns _)) -> map unLoc ns
+    \(L _ (Warning _ _ ns _)) -> map unLoc ns
 warnSigRdrNames _ = Nothing
 
 patBindNames :: Pat GhcPs -> [RdrName]
@@ -339,3 +340,5 @@ patBindNames (NPlusKPat _ (L _ n) _ _ _ _) = [n]
 patBindNames (ConPat _ _ d) = concatMap (patBindNames . unLoc) (hsConPatArgs d)
 patBindNames (EmbTyPat _ _) = []
 patBindNames (InvisPat _ _) = []
+patBindNames (QualLitPat _ _) = []
+patBindNames (ModifiedPat _ _ (L _ p)) = patBindNames p

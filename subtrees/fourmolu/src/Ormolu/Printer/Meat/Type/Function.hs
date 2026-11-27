@@ -40,7 +40,7 @@ module Ormolu.Printer.Meat.Type.Function
   )
 where
 
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM_, unless, void, when)
 import Control.Monad.Cont qualified as Cont
 import Control.Monad.State qualified as State
 import Control.Monad.Trans qualified as Trans
@@ -51,12 +51,13 @@ import Data.Functor ((<&>))
 import Data.List (sortOn)
 import Data.Maybe (isJust)
 import GHC.Hs
+import GHC.Parser.Annotation (DeltaPos (..), EpToken (..), EpaLocation (..))
 import GHC.Types.SrcLoc (GenLocated (..))
 import GHC.Types.Var (Specificity (..))
 import GHC.Utils.Outputable (Outputable)
 import Ormolu.Config
 import Ormolu.Printer.Combinators
-import Ormolu.Printer.Meat.Common (p_arrow, p_hsDocInline, p_rdrName)
+import Ormolu.Printer.Meat.Common (p_arrow, p_hsDocInline, p_hsModifiers, p_rdrName)
 import Ormolu.Utils (showOutputable)
 import Prelude hiding (span)
 
@@ -162,22 +163,31 @@ data ParsedFunRepr' sig ctx arg mult ret
       { tele :: LocatedA (HsForAllTelescope GhcPs),
         next :: ParsedFunRepr' sig ctx arg mult ret
       }
+  | -- | The "foreach (x :: a) ->" or "foreach (x :: a)." construct.
+    ParsedFunForeach
+      { foreachSpan :: SrcSpanAnnA,
+        foreachAnn :: XForEachTy GhcPs,
+        foreachBndrs :: [LHsTyVarBndr () GhcPs],
+        next :: ParsedFunRepr' sig ctx arg mult ret
+      }
   | -- | The "(A, B) =>" construct.
     ParsedFunQuals
-      { ctxs :: [LocatedA (LocatedC [LocatedA ctx])],
+      { ctxs :: [LocatedA (LHsContextDetails GhcPs (LocatedA ctx))],
         next :: ParsedFunRepr' sig ctx arg mult ret
       }
   | ParsedFunArg
       { span :: SrcSpanAnnA,
         arg :: LocatedA arg,
         doc :: Maybe (LHsDoc GhcPs),
-        multAnn :: HsMultAnnOf (LocatedA mult) GhcPs,
+        multAnn :: HsModifiedFunArrOf (LocatedA mult) GhcPs,
         next :: ParsedFunRepr' sig ctx arg mult ret
       }
   | ParsedFunReturn
       { ret :: LocatedA ret,
         doc :: Maybe (LHsDoc GhcPs)
       }
+
+type LHsContextDetails pass arg = XRec pass (HsContextDetails pass arg)
 
 class
   ( Anno (FunReprCtx a) ~ SrcSpanAnnA,
@@ -226,6 +236,7 @@ hasDocs :: ParsedFunRepr' ig ctx arg mult ret -> Bool
 hasDocs = \case
   ParsedFunSig {next} -> hasDocs next
   ParsedFunForall {next} -> hasDocs next
+  ParsedFunForeach {next} -> hasDocs next
   ParsedFunQuals {next} -> hasDocs next
   ParsedFunArg {doc, next} -> isJust doc || hasDocs next
   ParsedFunReturn {doc} -> isJust doc
@@ -254,6 +265,10 @@ p_hsFunParsed' = \case
     p_hsFunParsed' @a next
   ParsedFunForall {tele, next} -> do
     p_parsedFunForall tele
+    setMultilineContext next
+    p_hsFunParsed' @a next
+  ParsedFunForeach {foreachSpan, foreachAnn, foreachBndrs, next} -> do
+    p_parsedFunForeach foreachSpan foreachAnn foreachBndrs
     setMultilineContext next
     p_hsFunParsed' @a next
   ParsedFunQuals {ctxs, next} -> do
@@ -290,15 +305,48 @@ p_parsedFunForall :: (FunReprHsType) => LocatedA (HsForAllTelescope GhcPs) -> Pr
 p_parsedFunForall x@(L _ tele) = do
   setLocated_ x
   applyLeadingDelim
-  vis <-
+  (vis, mMa) <-
     case tele of
-      HsForAllInvis _ bndrs -> do
-        liftR $ p_forallBndrsStart p_hsTyVarBndr bndrs
-        pure ForAllInvis
-      HsForAllVis _ bndrs -> do
-        liftR $ p_forallBndrsStart p_hsTyVarBndr bndrs
-        pure ForAllVis
+      HsForAllInvis _ mMa bndrs -> do
+        liftR $ p_forallBndrsStart token'forall p_hsTyVarBndr bndrs
+        pure (ForAllInvis, mMa)
+      HsForAllVis _ mMa bndrs -> do
+        liftR $ p_forallBndrsStart token'forall p_hsTyVarBndr bndrs
+        pure (ForAllVis, mMa)
 
+  let renderEnd extraSpace = do
+        p_forallBndrsEnd extraSpace vis
+        forM_ mMa $ \ma -> do
+          case vis of
+            ForAllInvis -> pure ()
+            ForAllVis -> space
+          txt "@"
+          located ma (renderFunReprArg @(HsType GhcPs))
+
+  isTrailing <- getIsTrailing
+  isMultiline <- getIsMultiline
+  if isTrailing (Isn't #argDelim) || not isMultiline
+    then do
+      liftR $ renderEnd (Without #extraSpace)
+      interArgBreak
+    else do
+      interArgBreak
+      let extraSpace = if isMultiline then With #extraSpace else Without #extraSpace
+      setLeadingDelim (renderEnd extraSpace >> when (isJust mMa || vis == ForAllVis) space)
+
+p_parsedFunForeach ::
+  (FunReprHsType) =>
+  SrcSpanAnnA ->
+  XForEachTy GhcPs ->
+  [LHsTyVarBndr () GhcPs] ->
+  PrintHsFun ()
+p_parsedFunForeach spn (_, sepTok) bndrs = do
+  setLocated_ (L spn ())
+  applyLeadingDelim
+  let vis = case sepTok of
+        Left _ -> ForAllVis
+        Right _ -> ForAllInvis
+  liftR $ p_forallBndrsStart (txt "foreach") p_foreachBndr bndrs
   isTrailing <- getIsTrailing
   isMultiline <- getIsMultiline
   if isTrailing (Isn't #argDelim) || not isMultiline
@@ -308,9 +356,48 @@ p_parsedFunForall x@(L _ tele) = do
     else do
       interArgBreak
       let extraSpace = if isMultiline then With #extraSpace else Without #extraSpace
-      setLeadingDelim (p_forallBndrsEnd extraSpace vis)
+      setLeadingDelim $ do
+        p_forallBndrsEnd extraSpace vis
+        when (vis == ForAllVis) space
 
-p_parsedFunQuals :: forall a. (FunRepr a) => [LocatedA (LocatedC [LocatedA (FunReprCtx a)])] -> PrintHsFun ()
+p_foreachBndr :: (FunReprHsType) => HsTyVarBndr () GhcPs -> R ()
+p_foreachBndr b@HsTvb {..} =
+  case atv_tv tvb_ext of
+    EpTok (EpaDelta _ (SameLine 1) _) ->
+      braces N $ p_bndrVarAndKind tvb_var tvb_kind
+    EpTok (EpaDelta _ (SameLine tag) _)
+      | tag `elem` [2, 3, 4, 5],
+        HsBndrKind _ (L _ (HsFunTy _ (HsModifiedFunArr _ mods _) dom _)) <- tvb_kind ->
+          let wrap = if tag `elem` [3, 5] then braces N else parens N
+              hasKind = tag `elem` [2, 3]
+           in wrap $ do
+                p_bndrVar tvb_var
+                unless (null mods) $ do
+                  space
+                  p_hsModifiers (located' (renderFunReprArg @(HsType GhcPs))) mods
+                when hasKind . inci $
+                  p_hsFunParsed @(HsType GhcPs) $
+                    ParsedFunSig
+                      { sig = (),
+                        next = parseFunRepr dom
+                      }
+    _ -> p_hsTyVarBndr b
+  where
+    p_bndrVar = \case
+      HsBndrVar _ x -> p_rdrName x
+      HsBndrWildCard _ -> txt "_"
+    p_bndrVarAndKind v k = do
+      p_bndrVar v
+      case k of
+        HsBndrKind _ kd -> inci $
+          p_hsFunParsed @(HsType GhcPs) $
+            ParsedFunSig
+              { sig = (),
+                next = parseFunRepr kd
+              }
+        HsBndrNoKind _ -> pure ()
+
+p_parsedFunQuals :: forall a. (FunRepr a) => [LocatedA (LHsContextDetails GhcPs (LocatedA (FunReprCtx a)))] -> PrintHsFun ()
 p_parsedFunQuals ctxs = do
   isTrailing <- getIsTrailing
   -- we only want to set located on the first context
@@ -335,7 +422,7 @@ p_parsedFunArg ::
   SrcSpanAnnA ->
   LocatedA (FunReprArg a) ->
   Maybe (LHsDoc GhcPs) ->
-  HsMultAnnOf (LocatedA (FunReprMult a)) GhcPs ->
+  HsModifiedFunArrOf (LocatedA (FunReprMult a)) GhcPs ->
   PrintHsFun ()
 p_parsedFunArg span item doc multAnn = do
   isTrailing <- getIsTrailing
@@ -375,6 +462,7 @@ p_parsedFunReturn item doc = do
 {----- forall -----}
 
 data ForAllVisibility = ForAllInvis | ForAllVis
+  deriving (Eq)
 
 -- | Render several @forall@-ed variables.
 p_forallBndrs ::
@@ -384,14 +472,14 @@ p_forallBndrs ::
   [GenLocated l a] ->
   R ()
 p_forallBndrs vis p tyvars = do
-  p_forallBndrsStart p tyvars
+  p_forallBndrsStart token'forall p tyvars
   p_forallBndrsEnd (Without #extraSpace) vis
 
-p_forallBndrsStart :: (HasLoc l) => (a -> R ()) -> [GenLocated l a] -> R ()
-p_forallBndrsStart _ [] = token'forall
-p_forallBndrsStart p tyvars = do
+p_forallBndrsStart :: (HasLoc l) => R () -> (a -> R ()) -> [GenLocated l a] -> R ()
+p_forallBndrsStart kw _ [] = kw
+p_forallBndrsStart kw p tyvars = do
   switchLayout (locA <$> tyvars) $ do
-    token'forall
+    kw
     breakpoint
     inci $ do
       sitcc $ sep breakpoint (sitcc . located' p) tyvars
@@ -452,12 +540,12 @@ p_hsTyVarBndr HsTvb {..} = do
 p_hsContext' ::
   (Outputable (GenLocated (Anno a) a), HasLoc (Anno a)) =>
   (a -> R ()) ->
-  [XRec GhcPs a] ->
+  HsContextDetails GhcPs (XRec GhcPs a) ->
   R ()
-p_hsContext' f = \case
+p_hsContext' f (HsContext _ xs) = case xs of
   [] -> txt "()"
   [x] -> located x f
-  xs -> do
+  _ -> do
     shouldSort <- getPrinterOpt poSortConstraints
     let sort = if shouldSort then sortOn showOutputable else id
     parens N $ sep commaDel (sitcc . located' f) (sort xs)

@@ -26,9 +26,9 @@ import Ormolu.Printer.Meat.Type
 p_famDecl :: FamilyStyle -> FamilyDecl GhcPs -> R ()
 p_famDecl style FamilyDecl {fdTyVars = HsQTvs {..}, ..} = do
   mmeqs <- case fdInfo of
-    DataFamily -> Nothing <$ txt "data"
-    OpenTypeFamily -> Nothing <$ txt "type"
-    ClosedTypeFamily eqs -> Just eqs <$ txt "type"
+    DataFamily _ -> Nothing <$ txt "data"
+    OpenTypeFamily _ -> Nothing <$ txt "type"
+    ClosedTypeFamily _ eqs -> Just eqs <$ txt "type"
   txt $ case style of
     Associated -> mempty
     Free -> " family"
@@ -88,12 +88,13 @@ p_tyFamInstEqn :: TyFamInstEqn GhcPs -> R ()
 p_tyFamInstEqn FamEqn {..} = do
   case feqn_bndrs of
     HsOuterImplicit NoExtField -> return ()
-    HsOuterExplicit _ bndrs -> do
+    HsOuterExplicit _ mMa bndrs -> do
       p_forallBndrs ForAllInvis p_hsTyVarBndr bndrs
+      forM_ mMa $ \ma -> txt "@" *> located ma p_hsType *> space
       breakpoint
   let atLeastOneBndr = case feqn_bndrs of
         HsOuterImplicit NoExtField -> False
-        HsOuterExplicit _ bndrs -> not $ null bndrs
+        HsOuterExplicit _ _ bndrs -> not $ null bndrs
   inciIf atLeastOneBndr $ do
     let famLhsSpn = getLocA feqn_tycon : fmap lhsTypeArgSrcSpan feqn_pats
     switchLayout famLhsSpn $

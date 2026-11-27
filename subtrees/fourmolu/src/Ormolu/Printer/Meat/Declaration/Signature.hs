@@ -14,25 +14,45 @@ module Ormolu.Printer.Meat.Declaration.Signature
 where
 
 import Control.Monad
-import Data.Maybe (maybeToList)
+import Data.Maybe (isJust, maybeToList)
 import GHC.Data.BooleanFormula
 import GHC.Hs
 import GHC.Stack (HasCallStack)
 import GHC.Types.Basic
 import GHC.Types.Fixity
+import GHC.Types.Name.Occurrence (isTcClsNameSpace, occNameSpace)
 import GHC.Types.Name.Reader
 import GHC.Types.SourceText
 import GHC.Types.SrcLoc
+import GHC.Types.Var (Specificity (..))
+import Language.Haskell.Syntax.Binds.InlinePragma (Activation, ActivationX (..), InlinePragma (..), InlineSpec (..), RuleMatchInfo (..))
 import Ormolu.Printer.Combinators
 import Ormolu.Printer.Meat.Common
 import Ormolu.Printer.Meat.Declaration.Rule
+import Ormolu.Printer.Meat.Declaration.Type (p_synDecl)
 import Ormolu.Printer.Meat.Declaration.Value (p_hsExpr)
 import Ormolu.Printer.Meat.Type
 import Ormolu.Utils
 
 p_sigDecl :: Sig GhcPs -> R ()
 p_sigDecl = \case
-  TypeSig _ names hswc -> p_typeSig True names (hswc_body hswc)
+  TypeSig (AnnSig _ fixityTag _) _ [tc] hswc
+    | isTcClsNameSpace (occNameSpace (rdrNameOcc (unLoc tc))),
+      L _ (HsSig _ outer rhs) <- hswc_body hswc ->
+        let fixity = if isJust fixityTag then Infix else Prefix
+            tvbs =
+              [ L bl (HsTvb xb bvis bvar bkind)
+              | L bl (HsTvb xb spec bvar bkind) <- hsOuterExplicitBndrs outer,
+                let bvis = case spec of
+                      SpecifiedSpec -> HsBndrRequired NoExtField
+                      InferredSpec -> HsBndrInvisible noAnn
+              ]
+         in p_synDecl tc fixity (mkHsQTvs tvbs) rhs
+  TypeSig _ mods names hswc -> do
+    unless (null mods) $ do
+      p_hsModifiers (located' p_hsType) mods
+      space
+    p_typeSig True names (hswc_body hswc)
   PatSynSig _ names sigType -> p_patSynSig names sigType
   ClassOpSig _ def names sigType -> p_classOpSig def names sigType
   FixSig _ sig -> p_fixSig sig
@@ -96,7 +116,7 @@ p_fixSig ::
   FixitySig GhcPs ->
   R ()
 p_fixSig = \case
-  FixitySig namespace names (Fixity n dir) -> do
+  FixitySig _ namespace names (Fixity n dir) -> do
     txt $ case dir of
       InfixL -> "infixl"
       InfixR -> "infixr"
@@ -111,7 +131,7 @@ p_inlineSig ::
   -- | Name
   LocatedN RdrName ->
   -- | Inline pragma specification
-  InlinePragma ->
+  InlinePragma GhcPs ->
   R ()
 p_inlineSig name InlinePragma {..} = pragmaBraces $ do
   p_inlineSpec inl_inline
@@ -132,7 +152,7 @@ p_specSig ::
   -- | The types to specialize to
   [LHsSigType GhcPs] ->
   -- | For specialize inline
-  InlinePragma ->
+  InlinePragma GhcPs ->
   R ()
 p_specSig mRuleBndrs specExpr ts InlinePragma {..} = pragmaBraces $ do
   txt "SPECIALIZE"
@@ -140,7 +160,7 @@ p_specSig mRuleBndrs specExpr ts InlinePragma {..} = pragmaBraces $ do
   p_inlineSpec inl_inline
   space
   case (inl_inline, inl_act) of
-    (NoInline _, NeverActive) -> return ()
+    (NoInline, NeverActive) -> return ()
     _ -> p_activation inl_act
   inci $ do
     space
@@ -162,7 +182,7 @@ p_specSigE ::
   -- | Expression to specialize
   LHsExpr GhcPs ->
   -- | For specialize inline
-  InlinePragma ->
+  InlinePragma GhcPs ->
   R ()
 p_specSigE ruleBndrs expr =
   p_specSig (Just ruleBndrs) specExpr (maybeToList sigTy)
@@ -188,29 +208,29 @@ deconstructExprFromSpecSigE = \case
       L _ (HsVar _ name) -> name
       L _ (HsApp _ e _) -> findVar e
       L _ (HsAppType _ e _) -> findVar e
+      L _ (HsAppRetained _ e _) -> findVar e
       _ -> error "unreachble"
 
 p_inlineSpec :: InlineSpec -> R ()
 p_inlineSpec = \case
-  Inline _ -> txt "INLINE"
-  Inlinable _ -> txt "INLINEABLE"
-  NoInline _ -> txt "NOINLINE"
-  Opaque _ -> txt "OPAQUE"
+  Inline -> txt "INLINE"
+  Inlinable -> txt "INLINEABLE"
+  NoInline -> txt "NOINLINE"
+  Opaque -> txt "OPAQUE"
   NoUserInlinePrag -> return ()
 
-p_activation :: Activation -> R ()
+p_activation :: Activation GhcPs -> R ()
 p_activation = \case
   NeverActive -> txt "[~]"
   AlwaysActive -> return ()
-  ActiveBefore _ n -> do
+  ActiveBefore n -> do
     txt "[~"
     atom n
     txt "]"
-  ActiveAfter _ n -> do
+  ActiveAfter n -> do
     txt "["
     atom n
     txt "]"
-  FinalActive -> notImplemented "FinalActive" -- NOTE(amesgen) is this unreachable or just not implemented?
 
 p_specInstSig :: LHsSigType GhcPs -> R ()
 p_specInstSig sigType =
@@ -230,20 +250,20 @@ p_booleanFormula ::
   BooleanFormula GhcPs ->
   R ()
 p_booleanFormula = \case
-  Var name -> p_rdrName name
-  And xs ->
+  Var _ name -> p_rdrName name
+  And _ xs ->
     sitcc $
       sep
         commaDel
         (located' p_booleanFormula)
         xs
-  Or xs ->
+  Or _ xs ->
     sitcc $
       sep
         (breakpoint >> txt "|" >> space)
         (located' p_booleanFormula)
         xs
-  Parens l -> located l (parens N . p_booleanFormula)
+  Parens _ l -> located l (parens N . p_booleanFormula)
 
 p_completeSig ::
   -- | Constructors\/patterns
@@ -261,7 +281,7 @@ p_completeSig cs mty =
         breakpoint
         inci (p_rdrName ty)
 
-p_sccSig :: LocatedN RdrName -> Maybe (XRec GhcPs StringLiteral) -> R ()
+p_sccSig :: LocatedN RdrName -> Maybe (XRec GhcPs (StringLiteral GhcPs)) -> R ()
 p_sccSig loc literal = pragma "SCC" . inci $ do
   p_rdrName loc
   forM_ literal $ \x -> do

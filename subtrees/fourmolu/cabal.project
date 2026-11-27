@@ -1,7 +1,5 @@
 packages: .
 
-index-state: 2026-09-04T16:00:25Z
-
 tests: True
 multi-repl: True
 

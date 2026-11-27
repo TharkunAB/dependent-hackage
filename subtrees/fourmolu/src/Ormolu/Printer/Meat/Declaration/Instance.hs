@@ -17,7 +17,7 @@ import Data.Function (on)
 import Data.List (sortBy)
 import Data.Maybe (maybeToList)
 import GHC.Hs
-import GHC.Types.Basic
+import GHC.Hs.Decls.Overlap (OverlapMode (..))
 import GHC.Types.SrcLoc
 import Ormolu.Printer.Combinators
 import Ormolu.Printer.Meat.Common
@@ -61,22 +61,12 @@ p_standaloneDerivDecl DerivDecl {deriv_ext = (mWarnTxt, _), ..} = do
         instTypes True
 
 p_clsInstDecl :: ClsInstDecl GhcPs -> R ()
-p_clsInstDecl ClsInstDecl {cid_ext = (mWarnTxt, _, _), ..} = do
+p_clsInstDecl ClsInstDecl {cid_ext = (mWarnTxt, _), ..} = do
+  unless (null cid_modifiers) $ do
+    p_hsModifiers (located' p_hsType) cid_modifiers
+    space
   txt "instance"
-  -- GHC's AST does not necessarily store each kind of element in source
-  -- location order. This happens because different declarations are stored in
-  -- different lists. Consequently, to get all the declarations in proper
-  -- order, they need to be manually sorted.
-  let sigs = (getLocA &&& fmap (SigD NoExtField)) <$> cid_sigs
-      vals = (getLocA &&& fmap (ValD NoExtField)) <$> toList cid_binds
-      tyFamInsts =
-        (getLocA &&& fmap (InstD NoExtField . TyFamInstD NoExtField))
-          <$> cid_tyfam_insts
-      dataFamInsts =
-        (getLocA &&& fmap (InstD NoExtField . DataFamInstD NoExtField))
-          <$> cid_datafam_insts
-      allDecls =
-        snd <$> sortBy (leftmost_smallest `on` fst) (sigs <> vals <> tyFamInsts <> dataFamInsts)
+  let allDecls = sortBy (leftmost_smallest `on` getLocA) cid_decls
   switchLayout (maybeToList (getLocA <$> mWarnTxt) <> [getLocA cid_poly_ty]) $ do
     for_ mWarnTxt $ \warnTxt -> do
       breakpoint
@@ -112,7 +102,7 @@ p_dataFamInstDecl style (DataFamInstDecl {dfid_eqn = FamEqn {..}}) =
     feqn_fixity
     feqn_rhs
 
-match_overlap_mode :: Maybe (LocatedP OverlapMode) -> R () -> R ()
+match_overlap_mode :: Maybe (LocatedA (OverlapMode GhcPs)) -> R () -> R ()
 match_overlap_mode overlap_mode layoutStrategy =
   case unLoc <$> overlap_mode of
     Just Overlappable {} -> do

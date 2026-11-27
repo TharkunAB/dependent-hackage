@@ -19,10 +19,9 @@ import GHC.Data.FastString qualified as GHC
 import GHC.Hs hiding (ModuleName, OpName)
 import GHC.Types.Name.Occurrence
 import GHC.Types.PkgQual (RawPkgQual (..))
-import GHC.Types.SourceText (StringLiteral (..))
 import GHC.Types.SrcLoc
 import Ormolu.Fixity.Internal
-import Ormolu.Utils (ghcModuleNameToCabal)
+import Ormolu.Utils (hsModuleNameToCabal)
 
 -- | Simplified info about an import.
 data FixityImport = FixityImport
@@ -44,8 +43,8 @@ extractFixityImport ImportDecl {..} =
   FixityImport
     { fimportPackage = case ideclPkgQual of
         NoRawPkgQual -> Nothing
-        RawPkgQual strLiteral ->
-          Just . mkPackageName . GHC.unpackFS . sl_fs $ strLiteral,
+        RawPkgQual _ fs ->
+          Just . mkPackageName . GHC.unpackFS $ fs,
       fimportModule = ideclName',
       fimportQualified = case (ideclQualified, ideclAs') of
         (QualifiedPre, Nothing) ->
@@ -60,18 +59,18 @@ extractFixityImport ImportDecl {..} =
           UnqualifiedAndQualified m,
       fimportList =
         fmap
-          (second (concatMap (fmap occOpName . ieToOccNames . unLoc) . unLoc))
+          (second (concatMap (fmap occOpName . ieToOccNames . unLoc)))
           ideclImportList
     }
   where
-    ideclName' = ghcModuleNameToCabal (unLoc ideclName)
-    ideclAs' = ghcModuleNameToCabal . unLoc <$> ideclAs
+    ideclName' = hsModuleNameToCabal (unLoc ideclName)
+    ideclAs' = hsModuleNameToCabal . unLoc <$> ideclAs
 
 ieToOccNames :: IE GhcPs -> [OccName]
 ieToOccNames = \case
   IEVar _ (L _ x) _ -> [occName x]
   IEThingAbs _ (L _ x) _ -> [occName x]
-  IEThingAll _ (L _ x) _ -> [occName x] -- TODO not quite correct, but how to do better?
+  IEThingAll _ _ (L _ x) _ -> [occName x] -- TODO not quite correct, but how to do better?
   IEThingWith _ (L _ x) _ xs _ -> occName x : fmap (occName . unLoc) xs
   _ -> []
 

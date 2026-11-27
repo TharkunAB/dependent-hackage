@@ -22,11 +22,14 @@ import Data.Foldable
 import Data.Function
 import Data.Generics
 import Data.List (sort, sortOn)
+import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import GHC.Data.FastString (FastString)
 import GHC.Hs
 import GHC.Types.SourceText
 import GHC.Types.SrcLoc
+import GHC.Unit.Module.Name (ModuleName)
+import Language.Haskell.Syntax.Module.Name (HsModuleName)
 import Ormolu.Config.Gen (ImportGrouping (ImportGroupSingle))
 import Ormolu.Imports (normalizeImports)
 import Ormolu.Imports.Grouping (GroupImportsOpts (..))
@@ -151,13 +154,13 @@ diffHsModule = genericQuery
                   `extQ` considerEqual @EpLayout
                   `extQ` considerEqual @AnnSig
                   `extQ` considerEqual @HsRuleAnn
-                  `extQ` considerEqual @EpLinear
                   `extQ` considerEqual @AnnSynDecl
                   `extQ` considerEqual @IsUnicodeSyntax
                   -- FastString (for example for string literals)
                   `extQ` considerEqualVia' ((==) @FastString)
                   -- ModuleName is a newtype of FastString
                   `extQ` considerEqualVia' ((==) @ModuleName)
+                  `extQ` considerEqualVia' ((==) @HsModuleName)
                   -- Haddock strings
                   `extQ` hsDocStringEq
                   -- Whether imports are pre- or post-qualified
@@ -230,7 +233,7 @@ diffHsModule = genericQuery
     -- with the code it documents, and the collapsing of consecutive blank
     -- lines. All three change the doc string GHC parses back out, and all
     -- three are intended.
-    hsDocStringEq :: HsDocString -> GenericQ ParseResultDiff
+    hsDocStringEq :: HsDocString GhcPs -> GenericQ ParseResultDiff
     hsDocStringEq =
       considerEqualVia' ((==) `on` (collapseBlanks . dedent . splitDocString))
       where
@@ -266,15 +269,16 @@ diffHsModule = genericQuery
             then Different (s : ss)
             else d
         UnhelpfulSpan _ -> d
+        _ -> d
     appendSpan _ d = d
 
     -- The order of contexts doesn't matter
     normalizeContext :: HsContext GhcPs -> HsContext GhcPs
-    normalizeContext = sortOn showOutputable
+    normalizeContext (HsContext ext xs) = HsContext ext (sortOn showOutputable xs)
 
     normalizeMContext :: Maybe (LHsContext GhcPs) -> Maybe (LHsContext GhcPs)
     normalizeMContext Nothing = Nothing
-    normalizeMContext (Just (L _ [])) = Nothing
+    normalizeMContext (Just (L _ (HsContext _ []))) = Nothing
     normalizeMContext (Just (L ann ctx)) = Just (L ann $ normalizeContext ctx)
 
     typeEq :: HsType GhcPs -> GenericQ ParseResultDiff
@@ -299,17 +303,23 @@ diffHsModule = genericQuery
             ..
           }
 
+    normalizeTelescope :: [LHsGadtTelescope GhcPs] -> [LHsGadtTelescope GhcPs]
+    normalizeTelescope = mapMaybe $ \case
+      L _ (HsGadtContext (L _ (HsContext _ []))) -> Nothing
+      L ann (HsGadtContext (L cann ctx)) -> Just (L ann (HsGadtContext (L cann (normalizeContext ctx))))
+      other -> Just other
+
     conDeclEq :: ConDecl GhcPs -> GenericQ ParseResultDiff
     conDeclEq = considerEqualOn $ \case
-      ConDeclGADT {..} -> ConDeclGADT {con_mb_cxt = normalizeMContext con_mb_cxt, ..}
-      ConDeclH98 {..} -> ConDeclH98 {con_mb_cxt = normalizeMContext con_mb_cxt, ..}
+      ConDeclGADT {..} -> ConDeclGADT {con_telescope = normalizeTelescope con_telescope, ..}
+      ConDeclH98 {..} -> ConDeclH98 {con_telescope = normalizeTelescope con_telescope, ..}
 
     normalizeDerivingClause :: HsDerivingClause GhcPs -> HsDerivingClause GhcPs
     normalizeDerivingClause HsDerivingClause {deriv_clause_tys, ..} =
       HsDerivingClause {deriv_clause_tys = fmap normalizeDerivClauseTys deriv_clause_tys, ..}
 
     normalizeDerivClauseTys :: DerivClauseTys GhcPs -> DerivClauseTys GhcPs
-    normalizeDerivClauseTys (DctSingle ann ty) = DctMulti ann [ty]
+    normalizeDerivClauseTys (DctSingle _ ty) = DctMulti noAnn [ty]
     -- The order of types in deriving clauses doesn't matter
     normalizeDerivClauseTys (DctMulti ann tys) = DctMulti ann (sortOn showOutputable tys)
 

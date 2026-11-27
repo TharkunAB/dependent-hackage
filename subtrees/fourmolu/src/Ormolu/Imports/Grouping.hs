@@ -23,18 +23,20 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Distribution.ModuleName qualified as Cabal
-import GHC.Hs (GhcPs, LEpaComment, epaLocationRealSrcSpan, getLocA)
+import GHC.Hs (GhcPs, LEpaComment, getLocA)
+import GHC.Parser.Annotation (EpaLocation' (..))
 import GHC.Types.SrcLoc (getLoc, srcSpanEndLine, srcSpanStartLine, srcSpanToRealSrcSpan)
-import Language.Haskell.Syntax (LImportDecl, ModuleName, moduleNameString)
+import Language.Haskell.Syntax (LImportDecl)
+import Language.Haskell.Syntax.Module.Name (HsModuleName, hsModuleNameString)
 import Ormolu.Config (ImportGroup (..), ImportGroupRule (..), ImportGrouping (..))
 import Ormolu.Config qualified as Config
-import Ormolu.Utils (ghcModuleNameToCabal, groupBy')
+import Ormolu.Utils (groupBy', hsModuleNameToCabal)
 import Ormolu.Utils.Glob (matchAllGlob, matchesGlob)
 
 newtype ImportGroups = ImportGroups (NonEmpty ImportGroup)
 
 data Import = Import
-  { importName :: ModuleName,
+  { importName :: HsModuleName,
     importList :: Maybe ImportList,
     importQualified :: Bool
   }
@@ -147,7 +149,7 @@ matchesRule localMods Import {..} ImportGroupRule {..} =
       matchingScope
     ]
   where
-    matchingGlob = moduleNameString importName `matchesGlob` igrGlob
+    matchingGlob = hsModuleNameString importName `matchesGlob` igrGlob
     matchingImportList = case igrImportListMatcher of
       Config.MatchExplicitImportList -> importList == Just ImportList
       Config.MatchHidingImportClause -> importList == Just HidingList
@@ -158,7 +160,7 @@ matchesRule localMods Import {..} ImportGroupRule {..} =
       Config.MatchUnqualifiedOnly -> not importQualified
       Config.MatchBothQualifiedAndUnqualified -> True
     matchingScope =
-      let isLocalModule = ghcModuleNameToCabal importName `Set.member` localMods
+      let isLocalModule = hsModuleNameToCabal importName `Set.member` localMods
        in case igrScopeMatcher of
             Config.MatchAllModules -> True
             Config.MatchExternalModules -> not isLocalModule
@@ -198,7 +200,8 @@ prepareExistingGroups opts =
       Map.fromList
         [ (srcSpanStartLine spn, srcSpanEndLine spn)
         | comment <- opts.allComments,
-          let spn = epaLocationRealSrcSpan $ getLoc comment
+          EpaSpan s <- [getLoc comment],
+          Just spn <- [srcSpanToRealSrcSpan s]
         ]
     hasComment lineNum =
       (not . Map.null)

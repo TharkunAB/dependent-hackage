@@ -36,9 +36,12 @@ where
 
 import Control.Monad
 import Data.Choice (pattern Is, pattern With, pattern Without)
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe)
 import GHC.Data.Strict qualified as Strict
 import GHC.Hs hiding (isPromoted)
+import GHC.Parser.Annotation (AnnParen (..), DeltaPos (..), EpToken (..), EpaLocation' (..), noEpTok)
+import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SourceText
 import GHC.Types.SrcLoc
 import GHC.Types.Var
@@ -53,9 +56,93 @@ import Ormolu.Printer.Operators
 import Ormolu.Utils
 import Prelude hiding (span)
 
+{- Note [Inverting mkHsDataHeraldTy]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In GHC.Parser, 'mkHsDataHeraldTy' rewrites @data <atype>@ by distributing a
+synthetic @EpTok (EpaDelta noSrcSpan (SameLine 1) [])@ token across the leaf
+'HsTyVar' nodes of @<atype>@ and marking promoted constructors, lists, and
+tuples as 'IsPromoted'.
+
+To preserve explicit @data@ heralds without turning @data True@ into @'True@
+(which requires @DataKinds@) or duplicating @data@ inside compound atoms such as
+@data (Just x)@, 'hasOuterDataHerald' detects the outer @<atype>@ boundary and
+'stripDataHerald' restores the inner syntax tree before printing.
+-}
+
+isDataHeraldAnn :: EpToken "'" -> Bool
+isDataHeraldAnn = \case
+  EpTok (EpaDelta _ (SameLine 1) _) -> True
+  _ -> False
+
+hasOuterDataHerald :: HsType GhcPs -> Bool
+hasOuterDataHerald = \case
+  HsTyVar ann _ _ -> isDataHeraldAnn ann
+  HsParTy _ inner -> needsParensUnderDataHerald (unLoc inner)
+  HsExplicitListTy (tok, _, _) IsPromoted xs ->
+    tok == noEpTok && any (hasInnerDataHerald . unLoc) xs
+  HsExplicitTupleTy (tok, _) IsPromoted xs ->
+    tok == noEpTok && any (hasInnerDataHerald . unLoc) xs
+  _ -> False
+  where
+    needsParensUnderDataHerald = \case
+      HsAppTy _ f a -> hasInnerDataHerald (unLoc f) || hasInnerDataHerald (unLoc a)
+      HsAppKindTy _ f _ -> hasInnerDataHerald (unLoc f)
+      HsOpTy _ l op r ->
+        hasInnerDataHerald (unLoc l)
+          || hasInnerDataHerald (unLoc op)
+          || hasInnerDataHerald (unLoc r)
+      HsKindSig _ b _ -> hasInnerDataHerald (unLoc b)
+      HsDocTy _ b _ -> hasInnerDataHerald (unLoc b)
+      _ -> False
+    hasInnerDataHerald = \case
+      HsTyVar ann _ _ -> isDataHeraldAnn ann
+      HsParTy _ t -> hasInnerDataHerald (unLoc t)
+      HsAppTy _ f a -> hasInnerDataHerald (unLoc f) || hasInnerDataHerald (unLoc a)
+      HsAppKindTy _ f _ -> hasInnerDataHerald (unLoc f)
+      HsOpTy _ l op r ->
+        hasInnerDataHerald (unLoc l)
+          || hasInnerDataHerald (unLoc op)
+          || hasInnerDataHerald (unLoc r)
+      HsKindSig _ b _ -> hasInnerDataHerald (unLoc b)
+      HsDocTy _ b _ -> hasInnerDataHerald (unLoc b)
+      HsExplicitListTy (tok, _, _) IsPromoted xs ->
+        tok == noEpTok && any (hasInnerDataHerald . unLoc) xs
+      HsExplicitTupleTy (tok, _) IsPromoted xs ->
+        tok == noEpTok && any (hasInnerDataHerald . unLoc) xs
+      _ -> False
+
+stripDataHerald :: HsType GhcPs -> HsType GhcPs
+stripDataHerald = \case
+  HsTyVar ann p n
+    | isDataHeraldAnn ann -> HsTyVar noEpTok NotPromoted n
+    | otherwise -> HsTyVar ann p n
+  HsParTy ann inner -> HsParTy ann (fmap stripDataHerald inner)
+  HsAppTy x f a -> HsAppTy x (fmap stripDataHerald f) (fmap stripDataHerald a)
+  HsAppKindTy x f k -> HsAppKindTy x (fmap stripDataHerald f) k
+  HsOpTy x l op r ->
+    HsOpTy x (fmap stripDataHerald l) (fmap stripDataHerald op) (fmap stripDataHerald r)
+  HsKindSig x b k -> HsKindSig x (fmap stripDataHerald b) k
+  HsDocTy x b doc -> HsDocTy x (fmap stripDataHerald b) doc
+  HsExplicitListTy (tok, o, c) IsPromoted [elemTy]
+    | tok == noEpTok -> HsListTy (o, c) (fmap stripDataHerald elemTy)
+  HsExplicitListTy (tok, o, c) IsPromoted elems
+    | tok == noEpTok ->
+        HsExplicitListTy (tok, o, c) NotPromoted (map (fmap stripDataHerald) elems)
+  HsExplicitTupleTy (tok, AnnParens o c) IsPromoted elems
+    | tok == noEpTok ->
+        HsTupleTy (AnnParens o c) HsBoxedOrConstraintTuple (map (fmap stripDataHerald) elems)
+  other -> other
+
 p_hsType :: HsType GhcPs -> R ()
-p_hsType = \case
+p_hsType ty0
+  | hasOuterDataHerald ty0 = do
+      txt "data"
+      space
+      p_hsType (stripDataHerald ty0)
+p_hsType ty0 = case ty0 of
   ty@HsForAllTy {} ->
+    p_hsFun ty
+  ty@HsForEachTy {} ->
     p_hsFun ty
   ty@HsQualTy {} ->
     p_hsFun ty
@@ -104,19 +191,23 @@ p_hsType = \case
   HsSumTy _ xs ->
     parensHash N $
       sep (space >> txt "|" >> breakpoint) (sitcc . located' p_hsType) xs
-  HsOpTy _ _ x op y -> do
+  HsOpTy _ x op y -> do
     modFixityMap <- askModuleFixityMap
     debug <- askDebug
     let opTree = BinaryOpBranches (tyOpTree x) op (tyOpTree y)
+        getTyOp :: LHsType GhcPs -> Maybe RdrName
+        getTyOp = \case
+          L _ (HsTyVar _ _ (L _ n)) -> Just n
+          _ -> Nothing
     p_tyOpTree
-      (reassociateOpTree debug (Just . unLoc) modFixityMap opTree)
+      (reassociateOpTree debug getTyOp modFixityMap opTree)
   HsParTy _ t ->
     switchLayoutWithEnclosingComments [locA t] $
       parens N (sitcc $ located t p_hsType)
   HsIParamTy _ n t -> sitcc $ do
     located n atom
     inci $ p_hsTypeAnnotation t
-  HsStarTy _ _ -> token'star
+  HsStarTy _ -> token'star
   HsKindSig _ t k -> sitcc $ do
     located t p_hsType
     inci $ p_hsTypeAnnotation k
@@ -161,7 +252,7 @@ p_hsType = \case
       sep commaDel (located' p_hsType) xs
   HsTyLit _ t ->
     case t of
-      HsStrTy (SourceText s) _ -> p_stringLit s
+      HsString (SourceText s) _ -> p_stringLit s
       a -> atom a
   HsWildCardTy _ -> txt "_"
   XHsType ext -> case ext of
@@ -177,14 +268,130 @@ p_hsType = \case
         NoSrcStrict -> return ()
       located t p_hsType
     HsRecTy _ fields ->
-      p_hsConDeclRecFields fields
+      located fields p_hsConDeclRecFields
+    HsTypeLambda _ vars body -> sitcc $ do
+      txt "\\"
+      sep space (located' p_hsTyVarBndr) vars
+      space
+      token'rarrow
+      breakpoint
+      inci $ located body p_hsType
+    HsTypeLambdaCheck vars body _ -> sitcc $ do
+      txt "\\"
+      sep space (located' p_hsTyVarBndr) vars
+      space
+      token'rarrow
+      breakpoint
+      inci $ located body p_hsType
+    HsTypeSome _ v dom body ->
+      let collectSome curV curDom = \case
+            L _ (XHsType (HsTypeSome (tok, _, _, _, _) nextV nextDom nextBody))
+              | tok == noEpTok ->
+              let (more, finalBody) = collectSome nextV nextDom nextBody
+               in ((curV, curDom) : more, finalBody)
+            finalBody -> ([(curV, curDom)], finalBody)
+          (bndrs, finalBody) = collectSome v dom body
+          p_someBndr (bv, bdom) = parens N . sitcc $ do
+            p_rdrName bv
+            inci $ p_hsTypeAnnotation bdom
+       in sitcc $ do
+            txt "some"
+            space
+            sep space p_someBndr bndrs
+            space
+            txt "|"
+            breakpoint
+            inci $ located finalBody p_hsType
+    HsTypeExists (_, sepTok) b body ->
+      let collectExists curB = \case
+            L _ (XHsType (HsTypeExists (tok, _) nextB nextBody))
+              | tok == noEpTok ->
+              let (more, finalBody) = collectExists nextB nextBody
+               in (curB : more, finalBody)
+            finalBody -> ([curB], finalBody)
+          (bndrs, finalBody) = collectExists b body
+       in sitcc $ do
+            txt "exists"
+            space
+            sep space (located' p_hsTyVarBndr) bndrs
+            case sepTok of
+              Left _ -> space >> txt "|" >> breakpoint
+              Right _ -> txt "." >> breakpoint
+            inci $ located finalBody p_hsType
+    HsTypeCase _ mBraces scrut alts -> sitcc $ do
+      txt "case"
+      space
+      located scrut p_hsType
+      space
+      txt "of"
+      let p_alt (HsTypeCaseAlt pat _ rhs) = sitcc $ do
+            located pat p_hsType
+            space
+            token'rarrow
+            breakpoint
+            inci $ located rhs p_hsType
+      case mBraces of
+        Just _ -> do
+          space
+          braces N $ sep (txt ";" >> breakpoint) (located' p_alt) alts
+        Nothing -> do
+          newline
+          inci $ sep newline (located' p_alt) alts
+    HsTypeLet _ mBraces _ binds body -> sitcc $ do
+      let p_pat = \case
+            HsTypeLetPatVar name -> p_rdrName name
+            HsTypeLetPatWild _ -> txt "_"
+            HsTypeLetPatPair (L _ pair) -> p_pair pair
+          p_pair (HsTypeLetPair _ l r) =
+            parens N $ do
+              p_pat l
+              commaDel
+              p_pat r
+          p_bind = \case
+            HsTypeLetBind mSig v _ rhs -> do
+              forM_ mSig $ \(sigName, _, kind, _) -> do
+                p_rdrName sigName
+                inci $ p_hsTypeAnnotation kind
+                txt ";"
+                breakpoint
+              p_rdrName v
+              space
+              txt "="
+              breakpoint
+              inci $ located rhs p_hsType
+            HsTypeLetPairBind pair _ rhs -> do
+              p_pair pair
+              space
+              txt "="
+              breakpoint
+              inci $ located rhs p_hsType
+            HsTypeLetProductBind con fields _ rhs -> do
+              p_rdrName con
+              space
+              sep space p_pat (NE.toList fields)
+              space
+              txt "="
+              breakpoint
+              inci $ located rhs p_hsType
+      txt "let"
+      space
+      case mBraces of
+        Just _ -> braces N $ sep (txt ";" >> breakpoint) (located' p_bind) (NE.toList binds)
+        Nothing -> sitcc $ sep newline (located' p_bind) (NE.toList binds)
+      breakpoint
+      txt "in"
+      space
+      located body p_hsType
+    HsTypeCaseHead name -> p_rdrName name
+    HsTypeCaseAlias _ _ body -> located body p_hsType
+    HsTypeLetProductCheck _ _ body -> located body p_hsType
   where
     startsWithSingleQuote = \case
       HsAppTy _ (L _ f) _ -> startsWithSingleQuote f
       HsTyVar _ IsPromoted _ -> True
       HsExplicitTupleTy {} -> True
       HsExplicitListTy {} -> True
-      HsTyLit _ HsCharTy {} -> True
+      HsTyLit _ HsChar {} -> True
       _ -> False
 
 p_hsTypeAnnotation :: LHsType GhcPs -> R ()
@@ -202,6 +409,7 @@ hasDocStrings = \case
   HsDocTy {} -> True
   HsFunTy _ _ (L _ x) (L _ y) -> hasDocStrings x || hasDocStrings y
   HsForAllTy _ _ (L _ x) -> hasDocStrings x
+  HsForEachTy _ _ (L _ x) -> hasDocStrings x
   HsQualTy _ _ (L _ x) -> hasDocStrings x
   _ -> False
 
@@ -272,6 +480,14 @@ instance FunRepr (HsType GhcPs) where
         { tele = L ann tele,
           next = parseFunRepr ty
         }
+    -- `foreach (x :: a) -> _`
+    L ann (HsForEachTy xforeach bndrs ty) ->
+      ParsedFunForeach
+        { foreachSpan = ann,
+          foreachAnn = xforeach,
+          foreachBndrs = bndrs,
+          next = parseFunRepr ty
+        }
     -- `HasCallStack => _`
     ty@(L _ HsQualTy {}) ->
       let (ctxs, rest) = getContexts ty
@@ -333,6 +549,13 @@ instance FunRepr (HsConDeclRecField GhcPs) where
             { tele,
               next = toRecFieldRepr seenArg next
             }
+        ParsedFunForeach {..} ->
+          ParsedFunForeach
+            { foreachSpan,
+              foreachAnn,
+              foreachBndrs,
+              next = toRecFieldRepr seenArg next
+            }
         ParsedFunQuals {..} ->
           ParsedFunQuals
             { ctxs,
@@ -362,10 +585,10 @@ instance FunRepr (HsConDeclRecField GhcPs) where
               doc
             }
 
-  type FunReprSig (HsConDeclRecField GhcPs) = HsMultAnnOf (LocatedA (HsType GhcPs)) GhcPs
+  type FunReprSig (HsConDeclRecField GhcPs) = HsModifiedFunArrOf (LocatedA (HsType GhcPs)) GhcPs
   renderFunReprSig multAnn = do
     space
-    p_hsMultAnn (located' p_hsType) multAnn
+    p_hsModifiedFunArr (located' p_hsType) multAnn
     space
     token'dcolon
 
@@ -417,8 +640,8 @@ hsOuterTyVarBndrsToHsType ::
   HsType GhcPs
 hsOuterTyVarBndrsToHsType obndrs ty = case obndrs of
   HsOuterImplicit NoExtField -> unLoc ty
-  HsOuterExplicit _ bndrs ->
-    HsForAllTy NoExtField (mkHsForAllInvisTele noAnn bndrs) ty
+  HsOuterExplicit _ mMa bndrs ->
+    HsForAllTy NoExtField ((mkHsForAllInvisTele noAnn bndrs) {hsf_matchability = mMa}) ty
 
 lhsTypeToSigType :: LHsType GhcPs -> LHsSigType GhcPs
 lhsTypeToSigType ty =
