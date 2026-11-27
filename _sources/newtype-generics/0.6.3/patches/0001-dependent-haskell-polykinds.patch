@@ -1,0 +1,39 @@
+--- a/Control/Newtype/Generics.hs
++++ b/Control/Newtype/Generics.hs
+@@ -4,6 +4,7 @@
+ {-# LANGUAGE FlexibleContexts           #-}
+ {-# LANGUAGE FlexibleInstances          #-}
+ {-# LANGUAGE MultiParamTypeClasses      #-}
++{-# LANGUAGE PolyKinds                  #-}
+ {-# LANGUAGE StandaloneDeriving         #-}
+ {-# LANGUAGE TypeFamilies               #-}
+ {-# LANGUAGE TypeOperators              #-}
+@@ -85,7 +86,7 @@
+ 
+ 
+ -- Generic Newtype
+-class GNewtype n where
++class GNewtype (n :: Type -> Type) where
+   type GO n :: Type
+   gpack   :: GO n -> n p
+   gunpack :: n p  -> GO n
+@@ -106,7 +107,7 @@
+ 
+ -- | As long as the type @n@ is an instance of Generic, you can create an instance
+ -- with just @instance Newtype n@
+-class Newtype n where
++class Newtype (n :: Type) where
+   type O n :: Type
+   type O n = GO (Rep n)
+ 
+--- a/newtype-generics.cabal
++++ b/newtype-generics.cabal
+@@ -26,7 +26,7 @@
+ 
+ Library
+   Exposed-modules:     Control.Newtype.Generics
+-  Build-depends:       base >= 4.9 && < 4.23
++  Build-depends:       base >= 4.9 && < 5
+   Ghc-options: -Wall
+   default-language:   Haskell2010
+ 

@@ -1,4 +1,4 @@
-# Declarative package manifest for dependent-head.hackage.
+# Declarative package manifest for dependent-hackage.
 #
 # Companion packages build from sibling checkouts when present on disk and fall
 # back to _sources/<pkg>/<version>/meta.toml on CI runners.
@@ -32,9 +32,12 @@ github_repo = "TharkunAB/dependent-liquid-haskell-plugin"
 subdirs = ["."]
 optional = true
 
-[[companions]]
+[[subtrees]]
+name = "fourmolu"
+path = "subtrees/fourmolu"
+subdirs = ["."]
+
+[[subtrees]]
 name = "liquidhaskell"
-local_path = "../liquidhaskell"
-github_repo = "TharkunAB/liquidhaskell"
+path = "subtrees/liquidhaskell"
 subdirs = ["liquidhaskell-boot", "."]
-optional = true

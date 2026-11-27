@@ -1,0 +1,14 @@
+diff --git a/hashable.cabal b/hashable.cabal
+index 35e5e45..0241427 100644
+--- a/hashable.cabal
++++ b/hashable.cabal
+@@ -92,6 +92,9 @@ library
+   if impl(ghc <9.8)
+     build-depends: ghc-prim
+ 
++  if impl(ghc > 9.14)
++    build-depends: ghc-bignum
++
+   -- depend on os-string on newer GHCs only.
+   -- os-string has tight lower bound on bytestring, which prevents
+   -- using bundled version on older GHCs.

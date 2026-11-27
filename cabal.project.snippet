@@ -1,7 +1,7 @@
--- cabal.project configuration for dependent-head.hackage
+-- cabal.project configuration for dependent-hackage
 
 -- Option 1: Hosted TUF-signed overlay (GitHub Pages or cdn.tharkun.se)
--- Replace url with file:///home/tritlo/Code/dependent-head-hackage/_repo for local TUF-verified testing, then run:
+-- Replace url with file:///home/tritlo/Code/dependent-hackage/_repo for local TUF-verified testing, then run:
 --   cabal update dependent.head.hackage
 repository head.hackage.ghc.haskell.org
   url: https://ghc.gitlab.haskell.org/head.hackage/
@@ -13,7 +13,7 @@ repository head.hackage.ghc.haskell.org
     7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d
 
 repository dependent.head.hackage
-  url: https://cdn.tharkun.se/dependent-head.hackage/
+  url: https://tharkunab.github.io/dependent-hackage/
   secure: True
   key-threshold: 3
   root-keys:
@@ -28,4 +28,4 @@ active-repositories:
 
 -- Option 2: Zero-update local file+noindex overlay for local development:
 -- repository dependent.head.hackage
---   url: file+noindex:///home/tritlo/Code/dependent-head-hackage/_repo/package
+--   url: file+noindex:///home/tritlo/Code/dependent-hackage/_repo/package

@@ -1,0 +1,18 @@
+--- a/src/Data/MemoTrie.hs
++++ b/src/Data/MemoTrie.hs
+@@ -1,6 +1,7 @@
+ {-# LANGUAGE GADTs, TypeFamilies, TypeOperators, ScopedTypeVariables, CPP #-}
+ {-# LANGUAGE FlexibleInstances #-} 
+ {-# LANGUAGE FlexibleContexts #-}
++{-# LANGUAGE PolyKinds #-}
+ {-# OPTIONS_GHC -Wall -fenable-rewrite-rules #-}
+ 
+ -- ScopedTypeVariables works around a 6.10 bug.  The forall keyword is
+@@ -601,7 +602,6 @@
+   (<*>)  = inTrie2 (<*>)
+ 
+ instance HasTrie a => Monad ((:->:) a) where
+-  return a = trie (return a)
+   u >>= k  = trie (untrie u >>= untrie . k)
+ 
+ -- | Identity trie

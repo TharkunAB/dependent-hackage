@@ -1,7 +1,7 @@
 [project]
-name = "dependent-head-hackage-tools"
+name = "dependent-hackage-tools"
 version = "0.1.0"
-description = "Build scripts for the dependent-head.hackage overlay repository"
+description = "Build scripts for the dependent-hackage overlay repository"
 requires-python = ">=3.11"
 dependencies = []
 

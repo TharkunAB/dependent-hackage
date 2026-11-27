@@ -484,6 +484,7 @@ def build_external_sources(
         ts = parse_meta_timestamp(meta.get("timestamp"))
         subdir = str(meta.get("subdir", "."))
         is_github = False
+        hackage_revised_cabal: Path | None = None
 
         if "url" in meta:
             url = str(meta["url"])
@@ -491,6 +492,9 @@ def build_external_sources(
                 archive_path = Path(url.removeprefix("file://"))
             else:
                 archive_path = download_cached(url, cache_dir / "downloads")
+                if url.startswith("https://hackage.haskell.org/package/"):
+                    cabal_url = f"https://hackage.haskell.org/package/{pkg_name}-{pkg_version}/{pkg_name}.cabal"
+                    hackage_revised_cabal = download_cached(cabal_url, cache_dir / "downloads")
         elif "github" in meta:
             gh = meta["github"]
             repo = str(gh["repo"])
@@ -510,6 +514,10 @@ def build_external_sources(
             top_entries = [p for p in unpack_dir.iterdir() if not p.name.startswith(".")]
             base_dir = top_entries[0] if len(top_entries) == 1 and top_entries[0].is_dir() else unpack_dir
             pkg_root = base_dir if subdir == "." else base_dir / subdir
+
+            if hackage_revised_cabal is not None:
+                cabal_target = find_single_cabal(pkg_root)
+                shutil.copyfile(hackage_revised_cabal, cabal_target)
 
             patches_dir = meta_file.parent / "patches"
             if patches_dir.is_dir():
@@ -574,7 +582,7 @@ def read_root_keys(keys_dir: Path) -> list[str]:
 def render_cabal_snippet(repo_dir: Path, root_keys: list[str]) -> str:
     keys_lines = "\n".join(f"    {k}" for k in root_keys)
     threshold = min(3, len(root_keys))
-    return f"""-- cabal.project configuration for dependent-head.hackage
+    return f"""-- cabal.project configuration for dependent-hackage
 
 -- Option 1: Hosted TUF-signed overlay (GitHub Pages or cdn.tharkun.se)
 -- Replace url with file://{repo_dir} for local TUF-verified testing, then run:
@@ -589,7 +597,7 @@ repository head.hackage.ghc.haskell.org
     7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d
 
 repository dependent.head.hackage
-  url: https://cdn.tharkun.se/dependent-head.hackage/
+  url: https://tharkunab.github.io/dependent-hackage/
   secure: True
   key-threshold: {threshold}
   root-keys:
@@ -618,10 +626,10 @@ def write_index_html(repo_dir: Path, packages: list[BuiltPackage], root_keys: li
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>dependent-head.hackage</title>
+  <title>dependent-hackage</title>
 </head>
 <body>
-  <h1>dependent-head.hackage</h1>
+  <h1>dependent-hackage</h1>
   <p>Static Hackage overlay repository for Dependent Haskell (GHC 10.1).</p>
   <h2>Packages ({len(packages)})</h2>
   <ul>
@@ -629,7 +637,7 @@ def write_index_html(repo_dir: Path, packages: list[BuiltPackage], root_keys: li
   </ul>
   <h2>cabal.project</h2>
   <pre>repository dependent.head.hackage
-  url: https://cdn.tharkun.se/dependent-head.hackage/
+  url: https://tharkunab.github.io/dependent-hackage/
   secure: True
   key-threshold: {min(3, len(root_keys))}
   root-keys:

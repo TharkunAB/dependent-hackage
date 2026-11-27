@@ -1,0 +1,12 @@
+--- a/src/Data/Conduit/Combinators.hs
++++ b/src/Data/Conduit/Combinators.hs
+@@ -1878,7 +1878,8 @@
+ omapME :: (Monad m, MonoTraversable mono)
+        => (Element mono -> m (Element mono))
+        -> ConduitT mono mono m ()
+-INLINE_RULE(omapME, f, CL.mapM (omapM f))
++omapME f = CL.mapM (omapM f)
++{-# INLINE omapME #-}
+ 
+ -- | Apply the monadic function to each value in the stream, resulting in a
+ -- foldable value (e.g., a list). Then yield each of the individual values in

@@ -1,6 +1,6 @@
-# dependent-head.hackage
+# dependent-hackage
 
-`dependent-head.hackage` is a static Hackage overlay repository for Dependent Haskell (GHC 10.1).
+`dependent-hackage` is a static Hackage overlay repository for Dependent Haskell (GHC 10.1).
 It layers companion libraries and ecosystem compatibility fixes on top of Hackage and `head.hackage`.
 
 ## Repository layout
@@ -44,7 +44,7 @@ For local development without `cabal update`, point a `file+noindex` repository 
 
 ```cabal
 repository dependent.head.hackage
-  url: file+noindex:///home/tritlo/Code/dependent-head-hackage/_repo/package
+  url: file+noindex:///home/tritlo/Code/dependent-hackage/_repo/package
 ```
 
 For TUF-verified local or remote testing (`secure: True`), run `cabal update dependent.head.hackage` before `cabal build`.

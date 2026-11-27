@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Upload _repo/ to a static file host via rsync or AWS S3 compatible storage.
-# Set CDN_RSYNC_TARGET (for example, deploy@cdn.tharkun.se:/var/www/dependent-head.hackage/)
-# or CDN_S3_URI (for example, s3://cdn.tharkun.se/dependent-head.hackage/).
+# Set CDN_RSYNC_TARGET (for example, deploy@cdn.tharkun.se:/var/www/dependent-hackage/)
+# or CDN_S3_URI (for example, s3://cdn.tharkun.se/dependent-hackage/).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_DIR="${1:-${ROOT_DIR}/_repo}"
