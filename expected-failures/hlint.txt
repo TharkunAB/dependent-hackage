@@ -1,0 +1,14 @@
+src/Extension.hs
+@@ -19,7 +19,8 @@
+           UnboxedTuples,
+           UnboxedSums, -- breaks (#) lens operator
+           QuasiQuotes, -- breaks [x| ...], making whitespace free list comps break
+-          {- DoRec , -} RecursiveDo, -- breaks rec
++          {- DoRec , -}
++          RecursiveDo, -- breaks rec
+           LexicalNegation,
+           -- changes '-', see https://github.com/ndmitchell/hlint/issues/1230
+           -- These next two change syntax significantly and must be opt-in.
+
+  Formatting is not idempotent.
+  Please, consider reporting the bug.

@@ -1,0 +1,27 @@
+name: PR Review Comment
+on:
+  pull_request_target:
+    types: [opened]
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      -
+        uses: wow-actions/auto-comment@v1
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pullRequestOpened: |
+            👋 @{{ author }}
+            Thank you for raising your pull request.
+            Please make sure you have followed our contributing guidelines in `DEVELOPER.md`. We will review it as soon as possible!
+
+            Reviewer: Please verify the following things have been done, if applicable.
+            - [ ] A file has been added to `changelog.d/`
+            - [ ] Docs have been updated in `web/site/pages/config/`
+            - [ ] Tests have been added
+            - [ ] Diff files in `compat-tests/` either:
+                1. Have NOT been changed, or
+                2. Modifies `fourmolu.yaml` with an appropriate option to keep the same formatting, or
+                3. Modifies Haskell files with new formatting
+                    * ONLY as a last resort - see [Breaking changes policy](https://github.com/fourmolu/fourmolu#breaking-changes-policy)

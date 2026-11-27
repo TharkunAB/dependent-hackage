@@ -1,0 +1,4 @@
+src/IDE/Find.hs:615:36-46
+  The GHC parser (in Haddock mode) failed:
+  [GHC-95644] Bang pattern in expression context: !matchIndex
+Did you mean to add a space after the '!'?

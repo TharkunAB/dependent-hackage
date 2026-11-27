@@ -1,0 +1,37 @@
+*#
+*.aux
+*.chi
+*.chs.h
+*.dyn_hi
+*.dyn_o
+*.eventlog
+*.hi
+*.hp
+*.o
+*.prof
+*~
+.HTF/
+.cabal-sandbox/
+.ghc.environment.*
+.hpc
+.hsenv
+.stack-work/
+.virtualenv
+TAGS
+benchmarks.tix
+cabal-dev
+cabal.config
+cabal.project.local
+cabal.sandbox.config
+dist-*/
+dist/
+result*
+.direnv/
+hie.yaml
+
+# These are touched on every :reload in GHCi.
+# https://gitlab.haskell.org/ghc/ghc/-/issues/22669
+*.o-boot
+
+# Local Netlify folder
+.netlify

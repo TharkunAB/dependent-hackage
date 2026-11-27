@@ -1,0 +1,5 @@
+resolver: nightly-2026-05-22
+
+extra-deps:
+- ghc-lib-parser-9.14.1.20251220
+- Cabal-syntax-3.16.0.0

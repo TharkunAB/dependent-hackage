@@ -1,0 +1,25 @@
+cradle:
+  multi:
+    - path: "data"
+      config: { cradle: { none: }}
+    - path: "region-tests"
+      config: { cradle: { none: }}
+
+    - path: "."
+      config:
+        cradle:
+          cabal:
+            - path: "src"
+              component: "lib:fourmolu"
+
+            - path: "app"
+              component: "fourmolu:exe:fourmolu"
+
+            - path: "tests"
+              component: "fourmolu:test:tests"
+
+    - path: "config"
+      config:
+        cradle:
+          direct:
+            arguments: ["-iconfig"]
