@@ -1,0 +1,122 @@
+2017-02-28
+-----------
+
+Candidates for GHC 8.0
+  DiophantineVect.hs
+  read018.hs
+
+
+
+2017-02-02
+----------
+
+Roundtrip failures
+
+To be fixed in GHC
+------------------
+
+- failing/CtrOp.hs
+- failing/InfixOperator.hs
+- failing/overloadedlabelsrun04.hs
+- failing/TensorTests.hs
+- failing/List2.hs
+
+To be fixed in ghc-exactprint
+-----------------------------
+
+All done
+
+
+
+
+
+
+
+
+------------------------------------------------------
+Using GHC 2015-12-24
+
+In hand
+-------
+
+Branch wip/az-apianns
+
+    ForeignDecl:
+    Test10313:
+      Change 
+        mkImport :: Located CCallConv
+                 -> Located Safety
+                 -> (Located StringLiteral, Located RdrName, LHsSigType RdrName)
+                 -> P (HsDecl RdrName)
+        mkImport (L lc cconv) (L ls safety) (L loc (StringLiteral esrc entity), v, ty)
+          | cconv == PrimCallConv                      = do
+          let funcTarget = CFunction (StaticTarget esrc entity Nothing True)
+              importSpec = CImport (L lc PrimCallConv) (L ls safety) Nothing funcTarget
+                                   (L loc (unpackFS entity))
+
+      To have
+                                   (L loc esrc)
+
+    Test11018
+    UnicodeSyntax
+      Problem in ApiAnnotation
+       unicodeAnn Annlarrowtail = AnnLarrowtailU
+      should be
+       unicodeAnn Annlarrowtail = AnnlarrowtailU
+
+
+
+Requires GHC fix
+----------------
+
+ghc710/TypeFamilies.hs
+  Malformed head of type or class declaration: r1 :++: r2 :> atests/examples/ghc710/TypeFamilies.hs
+  CallStack (from ImplicitParams):
+    error, called at /home/alanz/mysrc/github/alanz/ghc-exactprint/tests/Test.hs:111:54 in main:Main
+
+  see #11307
+
+ExportSyntax.hs
+  Missing AnnDotdot on IEThingWith. Also, document IEWildCard
+
+T10689a.hs
+determ004.hs
+  AnnTilde in the wrong place.
+
+
+Needs triage
+------------
+
+
+### Failure in: 0:Round-trip tests:1:ghc8:43
+/home/alanz/mysrc/github/alanz/ghc-exactprint/tests/Test.hs:131
+ExportSyntax.hs
+### Error in:   0:Round-trip tests:1:ghc8:256
+Data.ByteString.ByteString.toConstr
+CallStack (from ImplicitParams):
+  error, called at libraries/bytestring/Data/ByteString/Internal.hs:184:20 in bytestring-0.10.7.0:Data.ByteString.Internal
+### Failure in: 0:Round-trip tests:1:ghc8:270
+/home/alanz/mysrc/github/alanz/ghc-exactprint/tests/Test.hs:131
+T10689a.hs
+### Failure in: 0:Round-trip tests:1:ghc8:526
+/home/alanz/mysrc/github/alanz/ghc-exactprint/tests/Test.hs:131
+determ004.hs
+### Failure in: 0:Round-trip tests:1:ghc8:547
+/home/alanz/mysrc/github/alanz/ghc-exactprint/tests/Test.hs:131
+overloadedlabelsrun04.hs
+### Failure in: 2:Failing tests:0
+./Test/Transform.hs:77
+UnicodeRules.hs
+### Failure in: 2:Failing tests:1
+./Test/Transform.hs:77
+UnicodeSyntax.hs
+Cases: 848  Tried: 848  Errors: 2  Failures: 6
+Counts {cases = 848, tried = 848, errors = 2, failures = 6}
+
+----------------------------------------------------------------------
+
+
+Consider ./hackage-roundtrip-work/atomic-primops-foreign-0.6.2/testing/CounterForeign.hs
+
+It has a file included from another, which appears in the output. We must only
+generate output if the SrcSpan file is the one we are processing.

@@ -1,0 +1,10 @@
+module InstanceGraft where
+
+class C t where
+  go :: t -> Int
+  go n = a
+    + b
+
+instance C Int where
+  go n = a
+    + b
