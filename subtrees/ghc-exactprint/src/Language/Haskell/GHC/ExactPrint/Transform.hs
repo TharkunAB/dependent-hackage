@@ -1,10 +1,10 @@
 {-# LANGUAGE ApplicativeDo #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
-{-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RecordWildCards #-}
@@ -68,10 +68,9 @@ module Language.Haskell.GHC.ExactPrint.Transform
         , balanceComments
         , balanceCommentsList
         , balanceCommentsListA
-        , anchorEof
+        , addModuleCommentOrigDeltas
 
         -- ** Managing lists, pure functions
-        , captureOrderBinds
         , captureLineSpacing
         , captureMatchLineSpacing
         , captureTypeSigSpacing
@@ -86,8 +85,6 @@ module Language.Haskell.GHC.ExactPrint.Transform
         , transferEntryDP'
         , wrapSig, wrapDecl
         , decl2Sig, decl2Bind
-
-        -- * Appending patterns to case expressions
         , appendMissingPats
         , Matches(..)
         , MatchLayout(..)
@@ -100,21 +97,23 @@ import Control.Monad.RWS
 import qualified Control.Monad.Fail as Fail
 
 import GHC  hiding (parseModule, parsedSource)
+import GHC.Parser.PostProcess ( wrapValBind )
 import GHC.Data.FastString
-import GHC.Types.SrcLoc
 
 import Data.Data
+import Data.List (unsnoc)
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
+import Data.Maybe
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as NE
 import Data.List.NonEmpty.Extra ((|:))
 import Data.Function (on, (&))
-import Data.Functor.Identity
-import Data.Generics
 import Data.List.Extra (chunksOf, dropEnd, takeEnd)
-import Data.Maybe
 import Data.Semigroup (sconcat)
-
 import Control.Applicative (ZipList(ZipList), getZipList)
+
+import Data.Functor.Identity
 import Control.Monad.State
 
 ------------------------------------------------------------------------------
@@ -219,15 +218,14 @@ captureLineSpacing ds = map (\(_,_,x) -> x) $ go (map to ds)
 -- ---------------------------------------------------------------------
 
 captureTypeSigSpacing :: LHsDecl GhcPs -> LHsDecl GhcPs
-captureTypeSigSpacing (L l (SigD x (TypeSig (AnnSig NoEpUniTok mp md) ns (HsWC xw ty))))
-  = (L l (SigD x (TypeSig (AnnSig NoEpUniTok mp md) ns (HsWC xw ty))))
-captureTypeSigSpacing (L l (SigD x (TypeSig (AnnSig (EpUniTok dca u) mp md) ns (HsWC xw ty))))
-  = (L l (SigD x (TypeSig (AnnSig (EpUniTok dca' u) mp md) ns (HsWC xw ty'))))
+captureTypeSigSpacing (L l (SigD x (TypeSig (AnnSig (EpUniTok dca u) mp md) mods ns (HsWC xw ty))))
+  = (L l (SigD x (TypeSig (AnnSig (EpUniTok dca' u) mp md) mods ns (HsWC xw ty'))))
   where
     -- we want DPs for the distance from the end of the ns to the
     -- AnnDColon, and to the start of the ty
-    rd = case last ns of
-      L (EpAnn anc' _ _) _ -> epaLocationRealSrcSpan anc'
+    rd = case unsnoc ns of
+      Nothing -> error "unexpected empty list in 'ns' variable"
+      Just (_, L (EpAnn anc' _ _) _) -> epaLocationRealSrcSpan anc'
     dca' = case dca of
           EpaSpan ss@(RealSrcSpan r _) -> (EpaDelta ss (ss2delta (ss2posEnd rd) r) [])
           _                            -> dca
@@ -266,6 +264,8 @@ setEntryDPDecl d dp = setEntryDP d dp
 -- element. This is the 'DeltaPos' ignoring any comments.
 setEntryDP :: LocatedAn t a -> DeltaPos -> LocatedAn t a
 setEntryDP (L (EpAnn (EpaSpan ss@(UnhelpfulSpan _)) an cs) a) dp
+  = L (EpAnn (EpaDelta ss dp []) an cs) a
+setEntryDP (L (EpAnn (EpaSpan ss@(GeneratedSrcSpan _)) an cs) a) dp
   = L (EpAnn (EpaDelta ss dp []) an cs) a
 setEntryDP (L (EpAnn (EpaSpan ss) an (EpaComments [])) a) dp
   = L (EpAnn (EpaDelta ss dp []) an (EpaComments [])) a
@@ -308,7 +308,7 @@ setEntryDP (L (EpAnn (EpaSpan ss@(RealSrcSpan r _)) an cs) a) dp
               where
                 cs'' = setPriorComments cs []
                 csd = L (EpaDelta ss dp NoComments) c:commentOrigDeltas cs'
-                lc = last $ (L ca c:cs')
+                lc = NE.last (L ca c :| cs')
                 delta = case getLoc lc of
                           EpaSpan (RealSrcSpan rr _) -> ss2delta (ss2pos rr) r
                           EpaSpan _ -> (SameLine 0)
@@ -332,20 +332,20 @@ getEntryDP _ = SameLine 1
 
 addEpaLocationDelta :: LayoutStartCol -> RealSrcSpan -> EpaLocation -> EpaLocation
 addEpaLocationDelta _off _anc (EpaDelta ss d cs) = EpaDelta ss d cs
-addEpaLocationDelta _off _anc (EpaSpan ss@(UnhelpfulSpan _)) = EpaDelta ss (SameLine 0) []
 addEpaLocationDelta  off  anc (EpaSpan ss@(RealSrcSpan r _))
   = EpaDelta ss (adjustDeltaForOffset off (ss2deltaEnd anc r)) []
+addEpaLocationDelta _off _anc (EpaSpan ss) = EpaDelta ss (SameLine 0) []
 
 -- Set the entry DP for an element coming after an existing keyword annotation
 setEntryDPFromAnchor :: LayoutStartCol -> EpaLocation -> LocatedA t -> LocatedA t
-setEntryDPFromAnchor _off (EpaDelta _ _ _) (L la a) = L la a
-setEntryDPFromAnchor _off (EpaSpan (UnhelpfulSpan _)) (L la a) = L la a
 setEntryDPFromAnchor  off (EpaSpan (RealSrcSpan anc _)) ll@(L la _) = setEntryDP ll dp'
   where
     dp' = case la of
       (EpAnn (EpaSpan (RealSrcSpan r' _)) _ _) -> adjustDeltaForOffset off (ss2deltaEnd anc r')
       (EpAnn (EpaSpan _) _ _)                  -> adjustDeltaForOffset off (SameLine 0)
       (EpAnn (EpaDelta _ dp _) _ _)            -> adjustDeltaForOffset off dp
+
+setEntryDPFromAnchor _off _ ll = ll
 
 -- ---------------------------------------------------------------------
 
@@ -413,6 +413,14 @@ balanceCommentsList' (a:b:ls) = (a':r)
   where
     (a',b') = balanceComments a b
     r = balanceCommentsList' (b':ls)
+
+balanceCommentsListA :: [LocatedA a ] -> [LocatedA a]
+balanceCommentsListA [] = []
+balanceCommentsListA [x] = [x]
+balanceCommentsListA (a:b:ls) = (a':r)
+  where
+    (a',b') = balanceCommentsA a b
+    r = balanceCommentsListA (b':ls)
 
 -- |The GHC parser puts all comments appearing between the end of one AST
 -- item and the beginning of the next as 'annPriorComments' for the second one.
@@ -506,27 +514,18 @@ balanceCommentsMatch (L l (Match am mctxt pats (GRHSs xg grhss binds)))
 
             in (an1', (NE.reverse $ L lg (GRHS ag' grs rhs):|gs), bindsm, (anc1',an1'))
 
-pushTrailingComments :: WithWhere -> EpAnnComments -> HsLocalBinds GhcPs -> (Bool, HsLocalBinds GhcPs)
-pushTrailingComments _ _cs b@EmptyLocalBinds{} = (False, b)
-pushTrailingComments _ _cs (HsIPBinds _ _) = error "TODO: pushTrailingComments:HsIPBinds"
-pushTrailingComments w cs lb@(HsValBinds an _) = (True, HsValBinds an' vb)
+pushTrailingComments :: WithWhere -> EpAnnComments -> LHsLocalBinds GhcPs -> (Bool, LHsLocalBinds GhcPs)
+pushTrailingComments _ _cs b@(L _ EmptyLocalBinds{}) = (False, b)
+pushTrailingComments _ _cs (L _ HsIPBinds{}) = error "TODO: pushTrailingComments:HsIPBinds"
+pushTrailingComments w cs lb@(L l (HsValBinds (an,wt) _)) = (True, L l' (HsValBinds (an,wt) vb))
   where
     decls = hsDeclsLocalBinds lb
-    (an', decls') = case reverse decls of
-      [] -> (addCommentsToEpAnn an cs, decls)
-      (L la d:ds) -> (an, L (addCommentsToEpAnn la cs) d:ds)
+    (l', decls') = case reverse decls of
+      [] -> (addCommentsToEpAnn l cs, decls)
+      (L la d:ds) -> (l, L (addCommentsToEpAnn la cs) d:ds)
     vb = case replaceDeclsValbinds w lb (reverse decls') of
-      (HsValBinds _ vb') -> vb'
-      _ -> ValBinds NoAnnSortKey [] []
-
-
-balanceCommentsListA :: [LocatedA a] -> [LocatedA a]
-balanceCommentsListA [] = []
-balanceCommentsListA [x] = [x]
-balanceCommentsListA (a:b:ls) = (a':r)
-  where
-    (a',b') = balanceCommentsA a b
-    r = balanceCommentsListA (b':ls)
+      L _ (HsValBinds _ vb') -> vb'
+      _ -> ValBinds noExtField []
 
 -- |Prior to moving an AST element, make sure any trailing comments belonging to
 -- it are attached to it, and not the following element. Of necessity this is a
@@ -603,59 +602,6 @@ priorCommentsDeltas r cs = go r (sortEpaComments cs)
 
 -- ---------------------------------------------------------------------
 
--- | Split comments into ones occurring before the end of the reference
--- span, and those after it.
-splitComments :: RealSrcSpan -> EpAnnComments -> ([LEpaComment], [LEpaComment], [LEpaComment])
-splitComments p cs = (before, middle, after)
-  where
-    cmpe (L (EpaSpan (RealSrcSpan l _)) _) = ss2pos l > ss2posEnd p
-    cmpe (L _ _) = True
-
-    cmpb (L (EpaSpan (RealSrcSpan l _)) _) = ss2pos l > ss2pos p
-    cmpb (L _ _) = True
-
-    (beforeEnd, after) = break cmpe ((priorComments cs) ++ (getFollowingComments cs))
-    (before, middle) = break cmpb beforeEnd
-
-
--- | Split comments into ones occurring before the end of the reference
--- span, and those after it.
-splitCommentsEnd :: RealSrcSpan -> EpAnnComments -> EpAnnComments
-splitCommentsEnd p (EpaComments cs) = cs'
-  where
-    cmp (L (EpaSpan (RealSrcSpan l _)) _) = ss2pos l > ss2posEnd p
-    cmp (L _ _) = True
-    (before, after) = break cmp cs
-    cs' = case after of
-      [] -> EpaComments cs
-      _ -> epaCommentsBalanced before after
-splitCommentsEnd p (EpaCommentsBalanced cs ts) = epaCommentsBalanced cs' ts'
-  where
-    cmp (L (EpaSpan (RealSrcSpan l _)) _) = ss2pos l > ss2posEnd p
-    cmp (L _ _) = True
-    (before, after) = break cmp cs
-    cs' = before
-    ts' = after <> ts
-
--- | Split comments into ones occurring before the start of the reference
--- span, and those after it.
-splitCommentsStart :: RealSrcSpan -> EpAnnComments -> EpAnnComments
-splitCommentsStart p (EpaComments cs) = cs'
-  where
-    cmp (L (EpaSpan (RealSrcSpan l _)) _) = ss2pos l > ss2posEnd p
-    cmp (L _ _) = True
-    (before, after) = break cmp cs
-    cs' = case after of
-      [] -> EpaComments cs
-      _ -> epaCommentsBalanced before after
-splitCommentsStart p (EpaCommentsBalanced cs ts) = epaCommentsBalanced cs' ts'
-  where
-    cmp (L (EpaSpan (RealSrcSpan l _)) _) = ss2pos l > ss2posEnd p
-    cmp (L _ _) = True
-    (before, after) = break cmp cs
-    cs' = before
-    ts' = after <> ts
-
 moveLeadingComments :: (Data t, Data u, NoAnn t, NoAnn u)
   => LocatedAn t a -> EpAnn u -> (LocatedAn t a, EpAnn u)
 moveLeadingComments (L la a) lb = (L la' a, lb')
@@ -692,19 +638,6 @@ addCommentOrigDeltasAnn (EpAnn e a cs) = EpAnn e a (addCommentOrigDeltas cs)
 anchorFromLocatedA :: LocatedA a -> RealSrcSpan
 anchorFromLocatedA (L (EpAnn anc _ _) _) = epaLocationRealSrcSpan anc
 
--- | Get the full span of interest for comments from a LocatedA.
--- This extends up to the last TrailingAnn
-fullSpanFromLocatedA :: LocatedA a -> RealSrcSpan
-fullSpanFromLocatedA (L (EpAnn anc (AnnListItem tas)  _) _) = rr
-  where
-    r = epaLocationRealSrcSpan anc
-    trailing_loc ta = case ta_location ta of
-        EpaSpan (RealSrcSpan s _) -> [s]
-        _ -> []
-    rr = case reverse (concatMap trailing_loc tas) of
-        [] -> r
-        (s:_) -> combineRealSrcSpans r s
-
 -- ---------------------------------------------------------------------
 
 balanceSameLineComments :: LMatch GhcPs (LHsExpr GhcPs) -> (LMatch GhcPs (LHsExpr GhcPs))
@@ -734,8 +667,8 @@ balanceSameLineComments (L la (Match anm mctxt pats (GRHSs x grhss lb)))
 
 -- ---------------------------------------------------------------------
 
-anchorEof :: ParsedSource -> ParsedSource
-anchorEof (L l m@(HsModule (XModulePs an _lo _ _) _mn _exps _imps _decls)) = L l (m { hsmodExt = (hsmodExt m){ hsmodAnn = an' } })
+addModuleCommentOrigDeltas :: ParsedSource -> ParsedSource
+addModuleCommentOrigDeltas (L l m@(HsModule (XModulePs an _lo _ _) _mn _exps _imps _decls)) = L l (m { hsmodExt = (hsmodExt m){ hsmodAnn = an' } })
   where
     an' = addCommentOrigDeltasAnn an
 
@@ -765,8 +698,8 @@ dn :: Int -> EpaLocation
 dn n = EpaDelta noSrcSpan (SameLine n) []
 
 addComma :: SrcSpanAnnA -> SrcSpanAnnA
-addComma (EpAnn anc (AnnListItem as) cs)
-  = EpAnn anc (AnnListItem (AddCommaAnn (EpTok d0):as)) cs
+addComma (EpAnn anc as cs)
+  = EpAnn anc (AddCommaAnn (EpTok d0):as) cs
 
 -- ---------------------------------------------------------------------
 
@@ -890,7 +823,7 @@ instance HasDecls (LocatedA (Match GhcPs (LocatedA (HsExpr GhcPs)))) where
     = let
         -- Need to throw in a fresh where clause if the binds were empty,
         -- in the annotations.
-        (l', rhs') = case binds of
+        (l', rhs') = case unLoc binds of
           EmptyLocalBinds{} ->
             let
               L l0 m' = balanceSameLineComments m
@@ -907,14 +840,14 @@ instance HasDecls (LocatedA (HsExpr GhcPs)) where
 
   replaceDecls (L ll (HsLet (tkLet, tkIn) binds ex)) newDecls
     = let
-        lastAnc = realSrcSpan $ spanHsLocaLBinds binds
+        lastAnc = realSrcSpan $ getLocA binds
         -- TODO: may be an intervening comment, take account for lastAnc
         (tkLet', tkIn', ex',newDecls') = case (tkLet, tkIn) of
           (EpTok l, EpTok i) ->
             let
               off = case l of
                       (EpaSpan (RealSrcSpan r _)) -> LayoutStartCol $ snd $ ss2pos r
-                      (EpaSpan (UnhelpfulSpan _)) -> LayoutStartCol 0
+                      (EpaSpan _)                 -> LayoutStartCol 0
                       (EpaDelta _ (SameLine _) _) -> LayoutStartCol 0
                       (EpaDelta _ (DifferentLine _ c) _) -> LayoutStartCol c
               ex'' = setEntryDPFromAnchor off i ex
@@ -925,7 +858,6 @@ instance HasDecls (LocatedA (HsExpr GhcPs)) where
                , EpTok (addEpaLocationDelta off lastAnc i)
                , ex''
                , newDecls'')
-          (_,_) -> (tkLet, tkIn, ex, newDecls)
         binds' = replaceDeclsValbinds WithoutWhere binds newDecls'
       in (L ll (HsLet (tkLet', tkIn') binds' ex'))
 
@@ -1087,55 +1019,37 @@ data WithWhere = WithWhere
 -- ordering should be done by the calling function from the 'HsLocalBinds'
 -- context in the AST.
 replaceDeclsValbinds :: WithWhere
-                     -> HsLocalBinds GhcPs -> [LHsDecl GhcPs]
-                     -> HsLocalBinds GhcPs
-replaceDeclsValbinds _ _ [] = EmptyLocalBinds NoExtField
-replaceDeclsValbinds w b@(HsValBinds a _) new
+                     -> LHsLocalBinds GhcPs -> [LHsDecl GhcPs]
+                     -> LHsLocalBinds GhcPs
+replaceDeclsValbinds _ (L l _) [] = L (l { entry = noSpanAnchor}) (EmptyLocalBinds NoExtField)
+replaceDeclsValbinds w (L l (HsValBinds a _)) new
     = let
-        oldSpan = spanHsLocaLBinds b
-        an = oldWhereAnnotation a w (realSrcSpan oldSpan)
-        decs = concatMap decl2Bind new
-        sigs = concatMap decl2Sig new
-        sortKey = captureOrderBinds new
-      in (HsValBinds an (ValBinds sortKey decs sigs))
-replaceDeclsValbinds _ (HsIPBinds {}) _new    = error "undefined replaceDecls HsIPBinds"
-replaceDeclsValbinds w (EmptyLocalBinds _) new
-    = let
-        an = newWhereAnnotation w
-        decs = concatMap decl2Bind new
-        sigs = concatMap decl2Sig  new
-        sortKey = captureOrderBinds new
-      in (HsValBinds an (ValBinds sortKey decs sigs))
+        an = oldWhereAnnotation a w
+      in (L l (HsValBinds an (ValBinds noExtField (map wrapValBind new))))
+replaceDeclsValbinds _ (L _ (HsIPBinds {})) _new    = error "undefined replaceDecls HsIPBinds"
+replaceDeclsValbinds w (L l (EmptyLocalBinds _)) new
+    = let an = newWhereAnnotation w
+          l' = l { entry = EpaDelta noSrcSpan (DifferentLine 1 2) [] }
+      in (L l' (HsValBinds an (ValBinds noExtField (map wrapValBind new))))
 
-oldWhereAnnotation :: EpAnn (AnnList (EpToken "where"))
-  -> WithWhere -> RealSrcSpan -> (EpAnn (AnnList (EpToken "where")))
-oldWhereAnnotation (EpAnn anc an cs) ww _oldSpan = an'
+oldWhereAnnotation :: (AnnList, EpToken "where")
+  -> WithWhere -> (AnnList, EpToken "where")
+oldWhereAnnotation (an, _w) ww  = (an, w')
   -- TODO: when we set DP (0,0) for the HsValBinds EpEpaLocation,
   -- change the AnnList anchor to have the correct DP too
   where
-    (AnnList ancl p s _r t) = an
-    w = case ww of
+    w' = case ww of
       WithWhere -> EpTok (EpaDelta noSrcSpan (SameLine 0) [])
-      WithoutWhere -> NoEpTok
-    (anc', ancl') =
-          case ww of
-            WithWhere -> (anc, ancl)
-            WithoutWhere -> (anc, ancl)
-    an' = EpAnn anc'
-                (AnnList ancl' p s w t)
-                cs
+      WithoutWhere -> noEpTok
 
-newWhereAnnotation :: WithWhere -> (EpAnn (AnnList (EpToken "where")))
-newWhereAnnotation ww = an
+newWhereAnnotation :: WithWhere -> (AnnList, EpToken "where")
+newWhereAnnotation ww = (an, w)
   where
-  anc  = EpaDelta noSrcSpan (DifferentLine 1 2) []
   anc2 = EpaDelta noSrcSpan (DifferentLine 1 4) []
   w = case ww of
     WithWhere -> EpTok (EpaDelta noSrcSpan (SameLine 0) [])
-    WithoutWhere -> NoEpTok
-  an = EpAnn anc
-              (AnnList (Just anc2) ListNone [] w [])
-              emptyComments
+    WithoutWhere -> noEpTok
+  an = AnnList (EpVirtualBraces anc2) []
 
 -- ---------------------------------------------------------------------
 
@@ -1195,123 +1109,35 @@ modifyDeclsT action t = do
   decls' <- action decls
   return $ replaceDecls t decls'
 
--- | Isomorphic to @'Maybe' 'Matches'@, this type encodes whether a @case@-like
--- expression has braces; if it does, the type also records whether there are
--- pre-existing matches.
+
+-- ---------------------------------------------------------------------
+
 data MatchLayout = NonBraced | Braced Matches
 
--- | Isomorphic to @Maybe Int@, this type encodes whether there are
--- pre-existing matches in a @case@-like expression **with braces**, and - if
--- there are - what's the indentation of the first of them.
---
--- Note: it could also model the same concept for the non-braced case, but that's
--- not needed (see also 'MatchLayout').
 data Matches = NoMatches | SomeMatches !Int
 
--- | Given a 'MatchGroup' and a 'NonEmpty' list of 'LMatch'es, this function
--- inserts the latter matches in the former group, honor the existing
--- 'MatchLayout', returning the new 'MatchGroup'.
---
--- For the meaning of the first argument of type @Maybe Int@, see
--- 'getIndentation'.
---
--- Honoring the existing layout means two things:
---
---   1. producing valid code, which means:
---
---      - adding semicolons wherever they are needed, i.e.
---
---        - if matches are braced, for every matches,
---
---        - otherwise, for all but the last matches for groups of matches
---          that are not aligned vertically, e.g.
---
---            - matches shown on the same line, which this plugin can produce,
---
---            - matches shown on different lines but in a "staircase" way,
---              which this plugin never produces).
---
---      - using the correct indentation when matches are not braced (when
---        matches are braced, the code will stay valid irrespective of the
---        indentation of the alternatives).
---
---   2. such valid code tries to adhere to the existing layout, which means:
---
---      - don't alter position of existing matches nor of the opening @{@;
---
---      - when matches are not braced, we align the first match we insert
---        with the pre-existing previous match
---
---      - we have to make some arbitrary decision
---
---        - when matches are not braced and no previous match exists,
---          we indent by @indentation def@ with respect to whatever layout
---          context is the current one;
---
---        - as regards the number of matches to print per line, we inspect the
---          last group of matches appearing on one line, to determine how many
---          matches per line we insert.
---
---        - when matches are braced, we also align them vertically (it would
---          not be necessary, in principle).
---
---
--- Refer to test cases to see practical examples.
 appendMissingPats :: MatchGroup GhcPs (LHsExpr GhcPs)
                   -> NonEmpty (LMatch GhcPs (LHsExpr GhcPs))
                   -> MatchLayout
                   -> MatchGroup GhcPs (LHsExpr GhcPs)
-appendMissingPats mg@(MG { mg_alts = L altsLoc existingMatches }) missingMatches matchLayout
-  = let -- Choose how many patterns per line we are emitting:
-        chunkSize = case existingMatches of
-                 [] -> 1 -- trivially 1 if there's no existing matches,
-                      -- otherwise, set the size equal to the length
-                      -- of the last group of @existingMatches@ that
-                      -- are on the same line:
+appendMissingPats mg@(MG { mg_ext = (_, mgAnn), mg_alts = L altsLoc existingMatches }) missingMatches matchLayout
+  = let chunkSize = case existingMatches of
+                 [] -> 1
                  _ -> NE.length
                     $ NE.last
                     $ NE.groupBy1 startSameLine (NE.fromList existingMatches)
-
-        -- Chunkify the matches to be inserted:
         missingGroup :| missingGroups = prettyChunksOf chunkSize missingMatches
-
-        -- Detect if the list of alternatives is between @{@ and @}@:
-        isBraced = isJust $ getOpeningBraceCol altsLoc
-
-        -- Finally, lay out the missing matches:
-        missingMatchesEP = -- indent the first group and the following ones (see discussion above)
-                           mapFirst indentHead missingGroup :| map (mapFirst indentTail) missingGroups
-                           -- add a semicolon to the end of each group only if the alternatives are braced
+        isBraced = isJust $ getOpeningBraceCol mgAnn
+        missingMatchesEP = mapFirst indentHead missingGroup :| map (mapFirst indentTail) missingGroups
                          & (if isBraced then addSemicols else id)
-                           -- put each group on its own line
                          & NE.map (mapFirst putOnNewLine)
-                           -- concatenate the groups
                          & sconcat
-                           -- turn into an ordinary list
                          & NE.toList
           where
-            -- add semicolons:
             addSemicols = NE.zipWith ($)
-                                      -- for each one-line group of matches,
                                      (replicate (length missingGroups)
-                                                -- only to the last match of the group,
                                                 (mapLast addSemiCol)
-                                      -- except for the last group
                                       |: id)
-
-            -- Indentation is complicated.
-            --
-            -- For a non-braced @case@-like expression, the first match **of the
-            -- whole expression** (I mean, not the first match **to be inserted**)
-            -- has some anchor that depends on the surrounding code, while the
-            -- following matches all use their own predecessor as the anchor.
-            --
-            -- Otherwise (i.e. for a braced @case@-like expression), all matches
-            -- including the first one have the same anchor that depends on the
-            -- surrounding code.
-            --
-            -- Therefore, here's how we set the DeltaPos for the first and
-            -- following matches:
             (setDPCol -> indentHead, setDPCol -> indentTail)
                = case matchLayout of
                    NonBraced | null existingMatches  -> (indentation def, 0)
@@ -1319,45 +1145,25 @@ appendMissingPats mg@(MG { mg_alts = L altsLoc existingMatches }) missingMatches
                    Braced (SomeMatches indent)       -> (indent, indent)
                    Braced NoMatches                  -> let indent = indentation def
                                                         in (indent, indent)
-
-        -- Only if there's braces do we need to make sure the last of the
-        -- existing matches ends with @;@:
         existingMatchesEP = if isBraced
                                then dropEnd 1 existingMatches <> (addSemiCol <$> takeEnd 1 existingMatches)
                                else existingMatches
-
     in mg { mg_alts = L altsLoc (existingMatchesEP <> missingMatchesEP) }
 
--- | Accepts a @NonEmpty (LocatedA a)@ and chunkifies it by the given 'size',
--- putting all matches of each chunk on the same line, leaving 1 space in between, and
--- keeping the code valid by adding semicolons to all but the last match of each chunk.
 prettyChunksOf :: Int -> NonEmpty (LocatedA a) -> NonEmpty (NonEmpty (LocatedA a))
 prettyChunksOf size allMatches = do
-  -- For each chunk
   chunk <- chunksOf1 size allMatches
   pure $ fromZipList
-       $ do -- of all the matches of chunk
-            match       <- toZipList chunk
-            -- from the second match onwards, they go the same line, one space apart
+       $ do match       <- toZipList chunk
             putBeside   <- toZipList $ id :| repeat (setDP 0 1)
-            -- all but the last match get a semicolon
             addSemicols <- toZipList $ replicate (length chunk - 1) addSemiCol |: id
-            -- apply
             pure $ addSemicols $ putBeside match
   where
     toZipList = ZipList . NE.toList
     fromZipList = NE.fromList . getZipList
 
--- Other things that we could store here are:
---
---    - the maximum number of alternatives on one line
---    - whether or not to put the @;@ for the last alternative
 data Default = Default {
-  -- | Max number of underscores to show for the constructor of an alternative.
-  -- Beyond this, the record syntax with empty braces is used.
   maxUnderscores :: Int
-  -- | Indentation used when there's no existing alternatives to refer to.
-  -- Such indentation is with respect to the current layout context.
 , indentation    :: Int
 }
 
@@ -1365,50 +1171,38 @@ def :: Default
 def = Default { maxUnderscores = 3
               , indentation = 2 }
 
--- | Predicate telling if two located annotations are (actually, start) on the
--- same line.
 startSameLine :: LocatedAn ann e -> LocatedAn ann e -> Bool
 startSameLine = (==) `on` getStartLine
   where
-    -- | Get the starting line of an 'HasSrcSpan'.
-    getStartLine :: GHC.LocatedAn ann e -> Int
+    getStartLine :: LocatedAn ann e -> Int
     getStartLine = srcSpanStartLine . realSrcSpan . getHasLoc
 
-
--- | Given an @EpAnn (AnnList a)@ return the starting column of
--- its opening brace, if any, otherwise 'Nothing'.
-getOpeningBraceCol :: EpAnn (AnnList a) -> Maybe Int
-getOpeningBraceCol (EpAnn _ (AnnList _ (ListBraces (EpTok col) _) _ _ _) _) = Just $ getStartCol $ getHasLoc col
+getOpeningBraceCol :: AnnList -> Maybe Int
+getOpeningBraceCol (AnnList (EpExplicitBraces (EpTok col) _) _) = Just $ getStartCol $ locA col
 getOpeningBraceCol _ = Nothing
 
--- | Get the starting column of an 'HasSrcSpan'.
 getStartCol :: SrcSpan -> Int
 getStartCol = srcSpanStartCol . realSrcSpan . getHasLoc
 
--- | Set the DeltaPos for the given annotation.
 setDP :: Int -> Int -> LocatedAn t a -> LocatedAn t a
 setDP deltaLine deltaColumn lann = setEntryDP lann $ deltaPos deltaLine deltaColumn
 
--- | Set the deltaColumn for the given annotation.
 setDPCol :: Int -> LocatedAn t a -> LocatedAn t a
 setDPCol deltaColumn lann = setEntryDP lann
                           $ (\d -> deltaPos (getDeltaLine d) deltaColumn)
                           $ getEntryDP lann
 
--- | Set the deltaLine for the given annotation.
 setDPLine :: Int -> LocatedAn t a -> LocatedAn t a
 setDPLine deltaLine lann = setEntryDP lann
                           $ (\d -> deltaPos deltaLine (deltaColumn d))
                           $ getEntryDP lann
 
--- | Useful helper.
 putOnNewLine :: LocatedAn t a -> LocatedAn t a
 putOnNewLine = setDPLine 1
 
--- | Add semicolon, unless one is already present.
 addSemiCol :: LocatedA a -> LocatedA a
 addSemiCol (L l@(EpAnn _ ls _) e)
-  | none isSemiCol (lann_trailing ls)
+  | none isSemiCol ls
   = L (addTrailingAnnToA (AddSemiAnn (EpTok d0)) emptyComments l) e
   where
     isSemiCol :: TrailingAnn -> Bool
@@ -1416,8 +1210,6 @@ addSemiCol (L l@(EpAnn _ ls _) e)
     isSemiCol _              = False
 addSemiCol l = l
 
--- | Version of 'Data.List.Extra.chunksOf' (**not** to be confused with
--- 'Data.List.Split.chunksOf') for a 'NonEmpty' lists.
 chunksOf1 :: Int -> NonEmpty a -> NonEmpty (NonEmpty a)
 chunksOf1 n xs
   | n >= 1
@@ -1425,17 +1217,14 @@ chunksOf1 n xs
     = (b :| before) :| case after of
                          [] -> []
                          _  -> map NE.fromList $ chunksOf n after
-  | otherwise = error "chunksOf1: the `Int` argument should be ≥ 1"
+  | otherwise = error "chunksOf1: the `Int` argument should be >= 1"
 
--- | Maps a function @f@ over the first element of a 'NonEmpty' list.
 mapFirst :: (a -> a) -> NonEmpty a -> NonEmpty a
 mapFirst f (a :| as) = f a :| as
 
--- | Maps a function @f@ over the last element of a 'NonEmpty' list.
 mapLast :: (a -> a) -> NonEmpty a -> NonEmpty a
 mapLast f (a :| [])     = f a :| []
 mapLast f (a :| b : cs) = a :| NE.toList (mapLast f $ b :| cs)
 
--- | Convenient negation of 'any'.
 none :: Foldable t => (a -> Bool) -> t a -> Bool
 none p xs = not $ any p xs

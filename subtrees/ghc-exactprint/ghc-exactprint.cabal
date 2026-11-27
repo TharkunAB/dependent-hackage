@@ -56,11 +56,11 @@ library
                      , Language.Haskell.GHC.ExactPrint.Utils
 
   hs-source-dirs:      src
-  build-depends:       base >=4.22 && <4.23
+  build-depends:       base >=4.22 && <5
                      , containers >= 0.5  && < 0.9
                      , extra
-                     , ghc       >= 9.14 && < 9.15
-                     , ghc-boot  >= 9.14 && < 9.15
+                     , ghc       >= 9.14 && < 10.3
+                     , ghc-boot  >= 9.14 && < 10.3
                      , mtl       >= 2.3 && < 2.5
                      , syb       >= 0.5 && < 0.8
 

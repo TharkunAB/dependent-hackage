@@ -8,12 +8,11 @@
 {-# LANGUAGE TypeSynonymInstances #-}
 {-# LANGUAGE ViewPatterns         #-}
 
-module Language.Haskell.GHC.ExactPrint.Types
-  where
+module Language.Haskell.GHC.ExactPrint.Types where
 
-import Data.Data hiding (Fixity)
 import GHC hiding (EpaComment)
 import GHC.Utils.Outputable hiding ( (<>) )
+import Data.Data (Data)
 
 -- ---------------------------------------------------------------------
 
