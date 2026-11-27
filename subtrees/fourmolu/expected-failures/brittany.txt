@@ -1,0 +1,16 @@
+data/Test65.hs
+@@ -1,9 +1,9 @@
+  data Foo = Bar
+    { -- a
+      foo :: -- b
+-       -- c
++     -- c
+        Baz, -- d
+-     -- e
++       -- e
+      bars :: Bizzz
+    }
+    deriving (Show, Eq, Monad, Functor, Traversable, Foldable)
+
+  Formatting is not idempotent.
+  Please, consider reporting the bug.

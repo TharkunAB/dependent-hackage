@@ -1,0 +1,3 @@
+tests/properties.hs:117:26-28
+  The GHC parser (in Haddock mode) failed:
+  [GHC-58481] parse error on input `KVS'
