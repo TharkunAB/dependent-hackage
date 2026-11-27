@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    name: Validate overlay scripts and metadata
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.10.1"
+
+      - name: Check shell scripts
+        run: bash -n release.sh scripts/build-repo.sh scripts/subtree-helper.sh
+
+      - name: Typecheck PublishAll.hs with -Wall -Werror
+        run: |
+          ghc -Wall -Werror -fno-code \
+            -package base \
+            -package bytestring \
+            -package containers \
+            -package directory \
+            -package filepath \
+            -package process \
+            -package time \
+            -package unix \
+            scripts/PublishAll.hs
+
+      - name: Validate manifest, metadata, and patches
+        run: ./scripts/build-repo.sh --validate-only

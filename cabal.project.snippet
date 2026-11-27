@@ -1,7 +1,7 @@
 -- cabal.project configuration for dependent-hackage
 
--- Option 1: Hosted TUF-signed overlay (GitHub Pages or cdn.tharkun.se)
--- Replace url with file:///home/tritlo/Code/dependent-hackage/_repo for local TUF-verified testing, then run:
+-- Option 1: Hosted TUF-signed overlay on cdn.tharkun.se
+-- Run before building:
 --   cabal update dependent.head.hackage
 repository head.hackage.ghc.haskell.org
   url: https://ghc.gitlab.haskell.org/head.hackage/
@@ -13,7 +13,7 @@ repository head.hackage.ghc.haskell.org
     7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d
 
 repository dependent.head.hackage
-  url: https://tharkunab.github.io/dependent-hackage/
+  url: https://cdn.tharkun.se/dependent-hackage/
   secure: True
   key-threshold: 3
   root-keys:
@@ -26,6 +26,16 @@ active-repositories:
   head.hackage.ghc.haskell.org:merge,
   dependent.head.hackage:override
 
--- Option 2: Zero-update local file+noindex overlay for local development:
+-- Option 2: Local TUF-verified overlay from a checkout:
 -- repository dependent.head.hackage
---   url: file+noindex:///home/tritlo/Code/dependent-hackage/_repo/package
+--   url: file:///path/to/dependent-hackage/_repo
+--   secure: True
+--   key-threshold: 3
+--   root-keys:
+--     1ad4d9522ed07750746d4c5fca5fe2dc72f47ba643f9eb337a7b332cb50db4c3
+--     650abe1aaf95bfe819c0b6d5f41f756ac71652ea3e62064ad4eb00805bcec45d
+--     fc14639fb76e8b8d3e6b9fcfbdc16c8a095483438642a8291a6da37c8d9643cb
+
+-- Option 3: Zero-update local file+noindex overlay during package development:
+-- repository dependent.head.hackage
+--   url: file+noindex:///path/to/dependent-hackage/_repo/package

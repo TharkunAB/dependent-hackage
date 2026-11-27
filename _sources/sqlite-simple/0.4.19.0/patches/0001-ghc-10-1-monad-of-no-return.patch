@@ -1,0 +1,11 @@
+--- a/Database/SQLite/Simple/Ok.hs
++++ b/Database/SQLite/Simple/Ok.hs
+@@ -73,8 +73,6 @@
+     mplus = (<|>)
+ 
+ instance Monad Ok where
+-    return = Ok
+-
+     Errors es >>= _ = Errors es
+     Ok a      >>= f = f a
+ 

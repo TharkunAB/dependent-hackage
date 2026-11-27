@@ -33,8 +33,18 @@ subdirs = ["."]
 optional = true
 
 [[subtrees]]
+name = "cabal-gild"
+path = "subtrees/cabal-gild"
+subdirs = ["."]
+
+[[subtrees]]
 name = "fourmolu"
 path = "subtrees/fourmolu"
+subdirs = ["."]
+
+[[subtrees]]
+name = "ghc-exactprint"
+path = "subtrees/ghc-exactprint"
 subdirs = ["."]
 
 [[subtrees]]
