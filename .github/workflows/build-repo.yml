@@ -1,0 +1,67 @@
+name: Build and Deploy Overlay Repository
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-repo:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install GHC and cabal-install
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.12.2"
+          cabal-version: "3.14"
+
+      - name: Install hackage-repo-tool
+        run: |
+          cabal update
+          cabal install hackage-repo-tool -j4 --installdir="$HOME/.local/bin" --overwrite-policy=always
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Restore TUF signing keys
+        env:
+          TUF_KEYS_TAR_B64: ${{ secrets.TUF_KEYS_TAR_B64 }}
+        run: |
+          if [[ -n "$TUF_KEYS_TAR_B64" ]]; then
+            mkdir -p _keys
+            printf '%s' "$TUF_KEYS_TAR_B64" | base64 -d | tar -xz -C _keys
+          fi
+
+      - name: Build static Hackage repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.COMPANION_READ_TOKEN || github.token }}
+        run: python3 scripts/publish-all.py --no-write-metadata
+
+      - name: Upload GitHub Pages artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _repo
+
+  deploy-pages:
+    if: github.ref == 'refs/heads/main'
+    needs: build-repo
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

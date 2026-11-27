@@ -1,0 +1,9 @@
+/_cache/
+/_dist/
+/_keys/
+/_repo/
+/.venv/
+/__pycache__/
+/bin/
+dist-newstyle/
+.ghc.environment.*

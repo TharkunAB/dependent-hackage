@@ -1,0 +1,12 @@
+--- a/data-default-class.cabal
++++ b/data-default-class.cabal
+@@ -19,6 +19,8 @@
+     branch: flare
+ 
+ library
+-    build-depends:     data-default ^>=0.8
++    build-depends:
++        base >=4.12 && <5,
++        data-default ^>=0.8
+     exposed-modules:   Data.Default.Class
+     default-language:  Haskell98

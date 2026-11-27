@@ -1,0 +1,40 @@
+# Declarative package manifest for dependent-head.hackage.
+#
+# Companion packages build from sibling checkouts when present on disk and fall
+# back to _sources/<pkg>/<version>/meta.toml on CI runners.
+# Third-party ecosystem forks live under subtrees/<name> via git subtree.
+
+[[companions]]
+name = "dependent-base"
+local_path = "../dependent-base"
+github_repo = "TharkunAB/dependent-base"
+subdirs = ["."]
+optional = false
+
+[[companions]]
+name = "dependent-obs-eq"
+local_path = "../dependent-obs-eq"
+github_repo = "TharkunAB/dependent-obs-eq"
+subdirs = ["."]
+optional = false
+
+[[companions]]
+name = "dependent-proof-search"
+local_path = "../dependent-proof-search"
+github_repo = "TharkunAB/dependent-proof-search"
+subdirs = ["."]
+optional = false
+
+[[companions]]
+name = "dependent-liquid-haskell-plugin"
+local_path = "../dependent-liquid-haskell-plugin"
+github_repo = "TharkunAB/dependent-liquid-haskell-plugin"
+subdirs = ["."]
+optional = true
+
+[[companions]]
+name = "liquidhaskell"
+local_path = "../liquidhaskell"
+github_repo = "TharkunAB/liquidhaskell"
+subdirs = ["liquidhaskell-boot", "."]
+optional = true
