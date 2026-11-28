@@ -1,0 +1,12 @@
+diff --git a/Numeric/Search.hs b/Numeric/Search.hs
+index 336d271..2e728dc 100644
+--- a/Numeric/Search.hs
++++ b/Numeric/Search.hs
+@@ -128,7 +128,6 @@ instance Applicative (Evidence e) where
+     Evidence f <*> r         = fmap f r
+ 
+ instance Monad (Evidence e) where
+-    return                   = Evidence
+     CounterEvidence  l >>= _ = CounterEvidence l
+     Evidence r >>= k         = k r
+ 

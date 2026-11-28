@@ -1,0 +1,26 @@
+diff --git a/src/Lens/Family.hs b/src/Lens/Family.hs
+index f3b0b23..9826ab0 100644
+--- a/src/Lens/Family.hs
++++ b/src/Lens/Family.hs
+@@ -496,17 +496,15 @@ newtype Last a = Last { getLast :: Maybe a }
+ 
+ instance Monoid (First a) where
+   mempty = First Nothing
+-  (First Nothing) `mappend` b = b
+-  a `mappend` _ = a
+ 
+ instance Monoid (Last a) where
+   mempty = Last Nothing
+-  a `mappend` (Last Nothing) = a
+-  _ `mappend` b = b
+ 
+ instance Semigroup (First a) where
+-  (<>) = mappend
++  (First Nothing) <> b = b
++  a <> _ = a
+ 
+ instance Semigroup (Last a) where
+-  (<>) = mappend
++  a <> (Last Nothing) = a
++  _ <> b = b
+ 

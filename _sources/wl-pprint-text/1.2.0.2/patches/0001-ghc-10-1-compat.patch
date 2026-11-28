@@ -1,0 +1,14 @@
+diff --git a/Text/PrettyPrint/Leijen/Text.hs b/Text/PrettyPrint/Leijen/Text.hs
+index 060d601..4a0b7cd 100644
+--- a/Text/PrettyPrint/Leijen/Text.hs
++++ b/Text/PrettyPrint/Leijen/Text.hs
+@@ -782,7 +782,9 @@ instance Semigroup Doc where
+ #endif
+ instance Monoid Doc where
+     mempty  = empty
++#if !MIN_VERSION_base (4,11,0)
+     mappend = beside
++#endif
+ 
+ -- | The data type @SimpleDoc@ represents rendered documents and is
+ --   used by the display functions.

@@ -1,0 +1,21 @@
+diff --git a/src/Effectful/Internal/Env.hs b/src/Effectful/Internal/Env.hs
+index 252d5d7..fa90473 100644
+--- a/src/Effectful/Internal/Env.hs
++++ b/src/Effectful/Internal/Env.hs
+@@ -3,6 +3,7 @@
+ {-# LANGUAGE MagicHash #-}
+ {-# LANGUAGE UnboxedTuples #-}
+ {-# OPTIONS_HADDOCK not-home #-}
++{-# LANGUAGE PackageImports #-}
+ module Effectful.Internal.Env
+   ( -- * The environment
+     Env(..)
+@@ -58,7 +59,7 @@ module Effectful.Internal.Env
+ 
+ import Control.Monad
+ import Control.Monad.Primitive
+-import Data.IORef.Strict qualified as S
++import "strict-mutable-base" Data.IORef.Strict qualified as S
+ import Data.Primitive.PrimArray
+ import Data.Primitive.SmallArray
+ import Data.Primitive.Types

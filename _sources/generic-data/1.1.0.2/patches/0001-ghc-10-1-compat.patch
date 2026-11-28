@@ -1,0 +1,17 @@
+diff --git a/src/Generic/Data/Internal/Generically.hs b/src/Generic/Data/Internal/Generically.hs
+index 24be8d7..afc0b0f 100644
+--- a/src/Generic/Data/Internal/Generically.hs
++++ b/src/Generic/Data/Internal/Generically.hs
+@@ -90,7 +90,6 @@ instance (AssertNoSum Semigroup a, Generic a, Semigroup (Rep a ())) => Semigroup
+ -- with possibly custom 'Semigroup' instances.
+ instance (AssertNoSum Semigroup a, Semigroup a, Generic a, Monoid (Rep a ())) => Monoid (Generically a) where
+   mempty = gmempty
+-  mappend (Generically x) (Generically y) = Generically (x <> y)
+ #endif
+ 
+ -- | This is a hack to implicitly wrap/unwrap in the instances of 'Generically'.
+@@ -320,4 +319,3 @@ instance (AssertNoSum Semigroup a, Generic a, Semigroup (Rep a ())) => Semigroup
+ 
+ instance (AssertNoSum Semigroup a, Generic a, Monoid (Rep a ())) => Monoid (GenericProduct a) where
+   mempty = gmempty
+-  mappend = gmappend'

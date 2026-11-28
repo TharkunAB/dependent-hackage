@@ -1,0 +1,21 @@
+diff --git a/src/Control/Concurrent/Chan/Unagi/NoBlocking/Types.hs b/src/Control/Concurrent/Chan/Unagi/NoBlocking/Types.hs
+index ed70a1e..6de112e 100644
+--- a/src/Control/Concurrent/Chan/Unagi/NoBlocking/Types.hs
++++ b/src/Control/Concurrent/Chan/Unagi/NoBlocking/Types.hs
+@@ -48,7 +48,7 @@ instance Functor Element where
+     fmap f = Element . fmap (fmap f) . tryRead
+ 
+ instance  Applicative Element where
+-    pure = return
++    pure = Element . pure . pure
+     (<*>) = ap
+  
+ instance Alternative Element where
+@@ -56,7 +56,6 @@ instance Alternative Element where
+     (<|>) = mplus
+ 
+ instance Monad Element where
+-    return = Element . return . return
+     x >>= f = Element $ do
+         v <- tryRead x
+         case v of

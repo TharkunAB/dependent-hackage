@@ -1,0 +1,32 @@
+diff --git a/src/Servant/Docs/Internal.hs b/src/Servant/Docs/Internal.hs
+index eecfc65..d098852 100644
+--- a/src/Servant/Docs/Internal.hs
++++ b/src/Servant/Docs/Internal.hs
+@@ -129,11 +129,10 @@ data API = API
+   } deriving (Eq, Show)
+ 
+ instance Semigroup API where
+-    (<>) = mappend
++    API a1 b1 <> API a2 b2 = API (a1 <> a2)
++                                 (HM.unionWith combineAction b1 b2)
+ 
+ instance Monoid API where
+-    API a1 b1 `mappend` API a2 b2 = API (a1 `mappend` a2)
+-                                        (HM.unionWith combineAction b1 b2)
+     mempty = API mempty mempty
+ 
+ -- | An empty 'API'
+@@ -208,11 +207,10 @@ data DocNote = DocNote
+ -- Multiple ExtraInfo may be combined with the monoid instance.
+ newtype ExtraInfo api = ExtraInfo (HashMap Endpoint Action)
+ instance Semigroup (ExtraInfo a) where
+-    (<>) = mappend
++    ExtraInfo a <> ExtraInfo b =
++        ExtraInfo $ HM.unionWith combineAction a b
+ instance Monoid (ExtraInfo a) where
+     mempty = ExtraInfo mempty
+-    ExtraInfo a `mappend` ExtraInfo b =
+-        ExtraInfo $ HM.unionWith combineAction a b
+ 
+ -- | Documentation options.
+ data DocOptions = DocOptions

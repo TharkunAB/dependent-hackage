@@ -1,0 +1,17 @@
+diff --git a/Text/Dot.hs b/Text/Dot.hs
+index 0d064f8..0a99df4 100644
+--- a/Text/Dot.hs
++++ b/Text/Dot.hs
+@@ -69,11 +69,10 @@ instance Functor Dot where
+   fmap = liftM
+ 
+ instance Applicative Dot where
+-  pure  = return
++  pure a = Dot $ \ uq -> ([],uq,a)
+   (<*>) = ap
+ 
+ instance Monad Dot where
+-  return a = Dot $ \ uq -> ([],uq,a)
+   m >>= k  = Dot $ \ uq -> case unDot m uq of
+                            (g1,uq',r) -> case unDot (k r) uq' of
+                                            (g2,uq2,r2) -> (g1 ++ g2,uq2,r2)

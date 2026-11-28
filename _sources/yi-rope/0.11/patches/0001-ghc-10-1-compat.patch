@@ -1,0 +1,32 @@
+diff --git a/src/Yi/Rope.hs b/src/Yi/Rope.hs
+index a6961c0..f84c0bc 100644
+--- a/src/Yi/Rope.hs
++++ b/src/Yi/Rope.hs
+@@ -118,12 +118,11 @@ countNl = TX.count "\n"
+ 
+ #if __GLASGOW_HASKELL__ >= 804
+ instance Semigroup Size where
+-  (<>) = mappend
++  Indices c l <> Indices c' l' = Indices (c + c') (l + l')
+ #endif
+ 
+ instance Monoid Size where
+   mempty = Indices 0 0
+-  Indices c l `mappend` Indices c' l' = Indices (c + c') (l + l')
+ 
+ instance Measured Size YiChunk where
+   measure (Chunk l t) = Indices l (countNl t)
+@@ -161,12 +160,11 @@ instance IsString YiString where
+ 
+ #if __GLASGOW_HASKELL__ >= 804
+ instance Semigroup YiString where
+-  (<>) = mappend
++  (<>) = Yi.Rope.append
+ #endif
+ 
+ instance Monoid YiString where
+   mempty = Yi.Rope.empty
+-  mappend = Yi.Rope.append
+   mconcat = Yi.Rope.concat
+ 
+ instance Ord YiString where

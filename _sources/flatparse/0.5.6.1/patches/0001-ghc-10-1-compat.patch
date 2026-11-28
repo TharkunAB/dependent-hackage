@@ -1,0 +1,14 @@
+diff --git a/flatparse.cabal b/flatparse.cabal
+index e6c3d4b..aaa3f93 100644
+--- a/flatparse.cabal
++++ b/flatparse.cabal
+@@ -97,6 +97,9 @@ library
+     , integer-gmp
+     , template-haskell
+     , utf8-string >=1
++  if impl(ghc >= 9.0)
++    build-depends:
++        ghc-bignum
+   default-language: Haskell2010
+   if flag(dump)
+     ghc-options: -ddump-simpl -ddump-stg-final -ddump-cmm -dsuppress-all -dno-suppress-type-signatures -ddump-to-file

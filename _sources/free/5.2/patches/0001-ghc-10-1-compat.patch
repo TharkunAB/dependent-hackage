@@ -1,0 +1,259 @@
+diff --git a/free.cabal b/free.cabal
+index 3defbc7..c7d615a 100644
+--- a/free.cabal
++++ b/free.cabal
+@@ -88,7 +88,7 @@ library
+     th-abstraction       >= 0.4.2.0 && < 0.8,
+     transformers         >= 0.5     && < 0.7,
+     transformers-base    >= 0.4.5.2 && < 0.5,
+-    template-haskell     >= 2.11    && < 2.25
++    template-haskell     >= 2.11    && < 2.26
+ 
+   if !impl(ghc >= 8.2)
+     build-depends: bifunctor-classes-compat >= 0.1 && < 0.2
+diff --git a/src/Control/Monad/Free/TH.hs b/src/Control/Monad/Free/TH.hs
+index ea3ca90..a62ac2a 100644
+--- a/src/Control/Monad/Free/TH.hs
++++ b/src/Control/Monad/Free/TH.hs
+@@ -81,6 +81,22 @@ usesTV n (VarT name)  = n == name
+ usesTV n (AppT t1 t2) = any (usesTV n) [t1, t2]
+ usesTV n (SigT t  _ ) = usesTV n t
+ usesTV n (ForallT bs _ t) = usesTV n t && n `notElem` map tvName bs
++#if MIN_VERSION_template_haskell(2,16,0)
++usesTV n (ForallVisT bs t) = usesTV n t && n `notElem` map tvName bs
++usesTV n (AppKindT t _) = usesTV n t
++#endif
++usesTV n (InfixT t1 _ t2) = any (usesTV n) [t1, t2]
++usesTV n (UInfixT t1 _ t2) = any (usesTV n) [t1, t2]
++usesTV n (ParensT t) = usesTV n t
++#if MIN_VERSION_template_haskell(2,25,0)
++usesTV n (ForallMatchT _ t) = usesTV n t
++usesTV n (ForEachT _ nm dom t) = usesTV n dom || (n /= nm && usesTV n t)
++usesTV n (IndexVarT name) = n == name
++usesTV n (CaseT scrut alts) =
++  usesTV n scrut || any (\(TypeCaseAlt pat rhs) -> usesTV n rhs && n `notElem` extractVars pat) alts
++usesTV n (LetT nm rhs body) = usesTV n rhs || (n /= nm && usesTV n body)
++usesTV n (LamT nms body) = n `notElem` nms && usesTV n body
++#endif
+ usesTV _ _ = False
+ 
+ -- | Analyze constructor argument.
+@@ -94,19 +110,10 @@ mkArg (VarT n) t
+         -- if argument is of type (a1 -> ... -> aN -> param) then the
+         -- return type is N-tuple (a1, ..., aN) and the corresponding
+         -- expression is an N-tuple secion (,...,).
+-        AppT (AppT ArrowT _) _ -> do
+-          (ts, name) <- arrowsToTuple t
+-          when (any (usesTV n) ts) $ fail $ unlines
+-            [ "type variable " ++ pprint n ++ " is forbidden"
+-            , "in a type like (a1 -> ... -> aN -> " ++ pprint n ++ ")"
+-            , "in a constructor's argument type: " ++ pprint t ]
+-          when (name /= n) $ fail $ unlines
+-            [ "expected final return type `" ++ pprint n ++ "'"
+-            , "but got `" ++ pprint name ++ "'"
+-            , "in a constructor's argument type: `" ++ pprint t ++ "'" ]
+-          let tup = nonUnaryTupleT ts
+-          xs <- mapM (const $ newName "x") ts
+-          return $ Captured tup (LamE (map VarP xs) (nonUnaryTupE $ map VarE xs))
++        AppT (AppT ArrowT _) _ -> mkArrowArg
++#if MIN_VERSION_template_haskell(2,17,0)
++        AppT (AppT (AppT MulArrowT _) _) _ -> mkArrowArg
++#endif
+         _ -> fail $ unlines
+               [ "expected a type variable `" ++ pprint n ++ "'"
+               , "or a type like (a1 -> ... -> aN -> " ++ pprint n ++ ")"
+@@ -114,9 +121,28 @@ mkArg (VarT n) t
+               , "in a constructor's argument" ]
+   | otherwise = return $ Param t
+   where
++    mkArrowArg = do
++      (ts, name) <- arrowsToTuple t
++      when (any (usesTV n) ts) $ fail $ unlines
++        [ "type variable " ++ pprint n ++ " is forbidden"
++        , "in a type like (a1 -> ... -> aN -> " ++ pprint n ++ ")"
++        , "in a constructor's argument type: " ++ pprint t ]
++      when (name /= n) $ fail $ unlines
++        [ "expected final return type `" ++ pprint n ++ "'"
++        , "but got `" ++ pprint name ++ "'"
++        , "in a constructor's argument type: `" ++ pprint t ++ "'" ]
++      let tup = nonUnaryTupleT ts
++      xs <- mapM (const $ newName "x") ts
++      return $ Captured tup (LamE (map VarP xs) (nonUnaryTupE $ map VarE xs))
++
+     arrowsToTuple (AppT (AppT ArrowT t1) t2) = do
+       (ts, name) <- arrowsToTuple t2
+       return (t1:ts, name)
++#if MIN_VERSION_template_haskell(2,17,0)
++    arrowsToTuple (AppT (AppT (AppT MulArrowT _) t1) t2) = do
++      (ts, name) <- arrowsToTuple t2
++      return (t1:ts, name)
++#endif
+     arrowsToTuple (VarT name) = return ([], name)
+     arrowsToTuple rt = fail $ unlines
+       [ "expected final return type `" ++ pprint n ++ "'"
+@@ -179,6 +205,19 @@ unifyCaptured _ xs = fail $ unlines
+ 
+ extractVars :: Type -> [Name]
+ extractVars (ForallT bs _ t) = extractVars t \\ map tvName bs
++#if MIN_VERSION_template_haskell(2,16,0)
++extractVars (ForallVisT bs t) = extractVars t \\ map tvName bs
++extractVars (AppKindT x k) = extractVars x ++ extractVars k
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++extractVars (ForallMatchT ma t) = extractVars ma ++ extractVars t
++extractVars (ForEachT _ nm dom t) = extractVars dom ++ (extractVars t \\ [nm])
++extractVars (IndexVarT n) = [n]
++extractVars (CaseT scrut alts) =
++  extractVars scrut ++ concat [extractVars rhs \\ extractVars pat | TypeCaseAlt pat rhs <- alts]
++extractVars (LetT nm rhs body) = extractVars rhs ++ (extractVars body \\ [nm])
++extractVars (LamT nms body) = extractVars body \\ nms
++#endif
+ extractVars (VarT n) = [n]
+ extractVars (AppT x y) = extractVars x ++ extractVars y
+ extractVars (SigT x k) = extractVars x ++ extractVars k
+@@ -230,6 +269,14 @@ liftCon typeSig ts cx f n ns onlyCons con
+       RecC    cName fields -> liftCon' typeSig ts cx f n ns cName $ map (\(_, _, ty) -> ty) fields
+       InfixC  (_,t1) cName (_,t2) -> liftCon' typeSig ts cx f n ns cName [t1, t2]
+       ForallC ts' cx' con' -> liftCon typeSig (ts ++ ts') (cx ++ cx') f n ns onlyCons con'
++#if MIN_VERSION_template_haskell(2,25,0)
++      ForallMatchC _ con' -> liftCon typeSig ts cx f n ns onlyCons con'
++      RetainedGadtC cNames gadtArgs resType -> do
++        let (ts', cx', fields', resType') = normalizeRetainedGadt ts cx gadtArgs resType
++        decs <- forM (filter (`melem` onlyCons) cNames) $ \cName ->
++                  liftGadtC cName fields' resType' typeSig ts' cx' f
++        return (concat decs)
++#endif
+       GadtC cNames fields resType -> do
+         decs <- forM (filter (`melem` onlyCons) cNames) $ \cName ->
+                   liftGadtC cName fields resType typeSig ts cx f
+@@ -240,11 +287,119 @@ liftCon typeSig ts cx f n ns onlyCons con
+                   liftGadtC cName fields' resType typeSig ts cx f
+         return (concat decs)
+ 
++#if MIN_VERSION_template_haskell(2,25,0)
++substIndexVars :: [(Name, Type)] -> Type -> Type
++substIndexVars sub ty0 =
++  case ty0 of
++    ForallT tvbs cxt' body ->
++      let sub' = foldr (deleteSubst . tvName) sub tvbs
++          tvbs' = map (substTVKind sub) tvbs
++      in ForallT tvbs' (map (substIndexVars sub') cxt') (substIndexVars sub' body)
++    ForallVisT tvbs body ->
++      let sub' = foldr (deleteSubst . tvName) sub tvbs
++          tvbs' = map (substTVKind sub) tvbs
++      in ForallVisT tvbs' (substIndexVars sub' body)
++    ForallMatchT ma body ->
++      ForallMatchT (substIndexVars sub ma) (substIndexVars sub body)
++    ForEachT vis nm dom body ->
++      let sub' = deleteSubst nm sub
++      in ForEachT vis nm (substIndexVars sub dom) (substIndexVars sub' body)
++    AppT t1 t2 -> AppT (substIndexVars sub t1) (substIndexVars sub t2)
++    AppKindT t1 k1 -> AppKindT (substIndexVars sub t1) (substIndexVars sub k1)
++    SigT t1 k1 -> SigT (substIndexVars sub t1) (substIndexVars sub k1)
++    InfixT t1 nm t2 -> InfixT (substIndexVars sub t1) nm (substIndexVars sub t2)
++    UInfixT t1 nm t2 -> UInfixT (substIndexVars sub t1) nm (substIndexVars sub t2)
++    PromotedInfixT t1 nm t2 -> PromotedInfixT (substIndexVars sub t1) nm (substIndexVars sub t2)
++    PromotedUInfixT t1 nm t2 -> PromotedUInfixT (substIndexVars sub t1) nm (substIndexVars sub t2)
++    ParensT t1 -> ParensT (substIndexVars sub t1)
++    ImplicitParamT s t1 -> ImplicitParamT s (substIndexVars sub t1)
++    IndexVarT v -> maybe (IndexVarT v) id (lookup v sub)
++    VarT v -> maybe (VarT v) id (lookup v sub)
++    CaseT scrut alts ->
++      CaseT (substIndexVars sub scrut)
++            [ let sub' = foldr deleteSubst sub (extractVars pat)
++              in TypeCaseAlt pat (substIndexVars sub' rhs)
++            | TypeCaseAlt pat rhs <- alts
++            ]
++    LetT nm rhs body ->
++      LetT nm (substIndexVars sub rhs) (substIndexVars (deleteSubst nm sub) body)
++    LamT nms body ->
++      LamT nms (substIndexVars (foldr deleteSubst sub nms) body)
++    other -> other
++  where
++    deleteSubst :: Name -> [(Name, Type)] -> [(Name, Type)]
++    deleteSubst k = filter ((/= k) . fst)
++
++    substTVKind :: [(Name, Type)] -> TyVarBndr flag -> TyVarBndr flag
++    substTVKind _ (PlainTV nm fl) = PlainTV nm fl
++    substTVKind s (KindedTV nm fl k) = KindedTV nm fl (substIndexVars s k)
++
++normalizeRetainedGadt
++  :: [TyVarBndrSpec]
++  -> Cxt
++  -> [RetainedGadtArg]
++  -> Type
++  -> ([TyVarBndrSpec], Cxt, [BangType], Type)
++normalizeRetainedGadt ts0 cx0 args0 resTy0 =
++  goArgs ts0 [] cx0 [] [] args0
++  where
++    noBang :: Bang
++    noBang = Bang NoSourceUnpackedness NoSourceStrictness
++
++    toSpecified :: [(Name, Type)] -> TyVarBndr flag -> TyVarBndrSpec
++    toSpecified _ (PlainTV nm _) = PlainTV nm SpecifiedSpec
++    toSpecified s (KindedTV nm _ k) = KindedTV nm SpecifiedSpec (substIndexVars s k)
++
++    goArgs tvs idxTvs ctxt fields sub [] =
++      peelRes tvs idxTvs ctxt (reverse fields) (substIndexVars sub resTy0)
++    goArgs tvs idxTvs ctxt fields sub (arg : rest) =
++      case arg of
++        GadtValueArg bang _mult ty ->
++          goArgs tvs idxTvs ctxt ((bang, substIndexVars sub ty) : fields) sub rest
++        GadtIndexArg nm dom ->
++          let dom' = substIndexVars sub dom
++              sub' = (nm, VarT nm) : filter ((/= nm) . fst) sub
++          in goArgs tvs (idxTvs ++ [KindedTV nm SpecifiedSpec dom']) ctxt ((noBang, dom') : fields) sub' rest
++        GadtInvisibleArgs _ma tvbs ->
++          let tvbs' = map (toSpecified sub) tvbs
++              sub'  = foldr (\tv acc -> filter ((/= tvName tv) . fst) acc) sub tvbs'
++          in goArgs (tvs ++ tvbs') idxTvs ctxt fields sub' rest
++        GadtRequiredArgs _ma tvbs ->
++          let tvbs' = map (toSpecified sub) tvbs
++              sub'  = foldr (\tv acc -> filter ((/= tvName tv) . fst) acc) sub tvbs'
++          in goArgs (tvs ++ tvbs') idxTvs ctxt fields sub' rest
++        GadtContextArgs cxt' ->
++          goArgs tvs idxTvs (ctxt ++ map (substIndexVars sub) cxt') fields sub rest
++
++    peelRes tvs idxTvs ctxt fields ty =
++      case ty of
++        ForallMatchT _ body ->
++          peelRes tvs idxTvs ctxt fields body
++        ForallT tvbs cxt' body ->
++          peelRes (tvs ++ tvbs) idxTvs (ctxt ++ cxt') fields body
++        ForallVisT tvbs body ->
++          peelRes (tvs ++ map (toSpecified []) tvbs) idxTvs ctxt fields body
++        ForEachT _ nm dom body ->
++          let body' = substIndexVars [(nm, VarT nm)] body
++          in peelRes tvs (idxTvs ++ [KindedTV nm SpecifiedSpec dom]) ctxt (fields ++ [(noBang, dom)]) body'
++        AppT (AppT ArrowT t1) t2 ->
++          peelRes tvs idxTvs ctxt (fields ++ [(noBang, t1)]) t2
++        AppT (AppT (AppT MulArrowT _) t1) t2 ->
++          peelRes tvs idxTvs ctxt (fields ++ [(noBang, t1)]) t2
++        _ ->
++          let allTys = ctxt ++ map snd fields ++ [ty]
++              usedIdxTvs = filter (\tv -> any (usesTV (tvName tv)) allTys) idxTvs
++          in (tvs ++ usedIdxTvs, ctxt, fields, ty)
++#endif
++
+ splitAppT :: Type -> (Type, [Type])
+ splitAppT ty = go ty ty []
+   where
+     go :: Type -> Type -> [Type] -> (Type, [Type])
+     go _      (AppT ty1 ty2)     args = go ty1 ty1 (ty2:args)
++#if MIN_VERSION_template_haskell(2,16,0)
++    go origTy (AppKindT ty1 _)   args = go origTy ty1 args
++#endif
+     go origTy (SigT ty' _)       args = go origTy ty' args
+     go origTy (InfixT ty1 n ty2) args = go origTy (ConT n `AppT` ty1 `AppT` ty2) args
+     go origTy (ParensT ty')      args = go origTy ty' args
+@@ -267,6 +422,10 @@ constructorNames (NormalC  name _)    = [name]
+ constructorNames (RecC     name _)    = [name]
+ constructorNames (InfixC   _ name _)  = [name]
+ constructorNames (ForallC  _ _ c)     = constructorNames c
++#if MIN_VERSION_template_haskell(2,25,0)
++constructorNames (ForallMatchC _ c)   = constructorNames c
++constructorNames (RetainedGadtC names _ _) = names
++#endif
+ constructorNames (GadtC names _ _)    = names
+ constructorNames (RecGadtC names _ _) = names
+ 
