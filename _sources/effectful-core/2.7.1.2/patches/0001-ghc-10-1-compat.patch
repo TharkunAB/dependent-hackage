@@ -19,3 +19,94 @@ index 252d5d7..fa90473 100644
  import Data.Primitive.PrimArray
  import Data.Primitive.SmallArray
  import Data.Primitive.Types
+diff --git a/src/Effectful/Internal/Unlift.hs b/src/Effectful/Internal/Unlift.hs
+index f678b1b..0f59c75 100644
+--- a/src/Effectful/Internal/Unlift.hs
++++ b/src/Effectful/Internal/Unlift.hs
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE MagicHash #-}
++{-# LANGUAGE PackageImports #-}
+ {-# LANGUAGE QuantifiedConstraints #-}
+ {-# LANGUAGE UnboxedTuples #-}
+ {-# OPTIONS_HADDOCK not-home #-}
+@@ -22,7 +23,7 @@ module Effectful.Internal.Unlift
+   ) where
+ 
+ import Control.Concurrent
+-import Control.Concurrent.MVar.Strict qualified as S
++import "strict-mutable-base" Control.Concurrent.MVar.Strict qualified as S
+ import Control.Monad
+ import Data.Coerce
+ import Data.Word
+diff --git a/src/Effectful/Output/Static/Shared/Array.hs b/src/Effectful/Output/Static/Shared/Array.hs
+index c8ef6bb..d1a09e1 100644
+--- a/src/Effectful/Output/Static/Shared/Array.hs
++++ b/src/Effectful/Output/Static/Shared/Array.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Support for accumulation of values in a shared array.
+ --
+ -- @since 2.7.0.0
+@@ -15,7 +16,7 @@ module Effectful.Output.Static.Shared.Array
+   , Array
+   ) where
+ 
+-import Control.Concurrent.MVar.Strict qualified as S
++import "strict-mutable-base" Control.Concurrent.MVar.Strict qualified as S
+ import Control.Monad.Primitive
+ import Data.Kind
+ import Data.Primitive.Array
+diff --git a/src/Effectful/Output/Static/Shared/List.hs b/src/Effectful/Output/Static/Shared/List.hs
+index febfa61..37c45cf 100644
+--- a/src/Effectful/Output/Static/Shared/List.hs
++++ b/src/Effectful/Output/Static/Shared/List.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Support for accumulation of values in a shared list.
+ --
+ -- @since 2.7.0.0
+@@ -12,7 +13,7 @@ module Effectful.Output.Static.Shared.List
+   , output
+   ) where
+ 
+-import Control.Concurrent.MVar.Strict qualified as S
++import "strict-mutable-base" Control.Concurrent.MVar.Strict qualified as S
+ import Data.Kind
+ 
+ import Effectful
+diff --git a/src/Effectful/State/Static/Shared.hs b/src/Effectful/State/Static/Shared.hs
+index 041a013..bf0c83e 100644
+--- a/src/Effectful/State/Static/Shared.hs
++++ b/src/Effectful/State/Static/Shared.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Support for access to a shared, mutable value of a particular type.
+ --
+ -- The value is shared between multiple threads. If you want each thread to
+@@ -47,7 +48,7 @@ module Effectful.State.Static.Shared
+   , modifyM
+   ) where
+ 
+-import Control.Concurrent.MVar.Strict qualified as S
++import "strict-mutable-base" Control.Concurrent.MVar.Strict qualified as S
+ import Data.Kind
+ 
+ import Effectful
+diff --git a/src/Effectful/Writer/Static/Shared.hs b/src/Effectful/Writer/Static/Shared.hs
+index cc1bc29..5d7e27f 100644
+--- a/src/Effectful/Writer/Static/Shared.hs
++++ b/src/Effectful/Writer/Static/Shared.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Support for access to a write only value of a particular type.
+ --
+ -- The value is shared between multiple threads. If you want each thread to
+@@ -29,7 +30,7 @@ module Effectful.Writer.Static.Shared
+   , listens
+   ) where
+ 
+-import Control.Concurrent.MVar.Strict qualified as S
++import "strict-mutable-base" Control.Concurrent.MVar.Strict qualified as S
+ import Control.Exception (onException, uninterruptibleMask)
+ import Data.Kind
+ 
