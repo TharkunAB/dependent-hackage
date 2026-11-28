@@ -1,0 +1,13 @@
+diff --git a/path.cabal b/path.cabal
+index 84f327d..4e18db5 100644
+--- a/path.cabal
++++ b/path.cabal
+@@ -32,7 +32,7 @@ flag dev
+ flag os-string
+   description:        Use an older version of the os-string library.
+   manual:             False
+-  default:            False
++  default:            True
+ 
+ common language
+   ghc-options:        -Wall

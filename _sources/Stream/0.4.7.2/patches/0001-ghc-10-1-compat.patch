@@ -1,0 +1,12 @@
+diff --git a/Data/Stream.hs b/Data/Stream.hs
+index 5dd9ced..23ed957 100644
+--- a/Data/Stream.hs
++++ b/Data/Stream.hs
+@@ -102,7 +102,6 @@ instance Applicative Stream where
+   (<*>) = zipWith ($)
+ 
+ instance Monad Stream where
+-  return = repeat
+   xs >>= f = join (fmap f xs)
+     where
+       join :: Stream (Stream a) -> Stream a

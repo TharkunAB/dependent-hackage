@@ -1,0 +1,26 @@
+diff --git a/Data/Encoding.hs b/Data/Encoding.hs
+index 447088c..bf64944 100644
+--- a/Data/Encoding.hs
++++ b/Data/Encoding.hs
+@@ -29,7 +29,7 @@ import Data.Encoding.ByteSink
+ import Data.Encoding.Exception
+ 
+ import Data.Sequence
+-import Data.Foldable(toList)
++import qualified Data.Foldable as Foldable
+ import Data.Char
+ 
+ import Control.Monad.State
+@@ -101,10 +101,10 @@ recode :: (Encoding enc1,Encoding enc2,ByteSource m,ByteSink m) => enc1 -> enc2
+ recode e1 e2 = untilM_ sourceEmpty (decodeChar e1 >>= encodeChar e2)
+ 
+ encodeString :: Encoding enc => enc -> String -> String
+-encodeString e str = toList $ viewl $ execState (encode e str) empty
++encodeString e str = Foldable.toList $ viewl $ execState (encode e str) empty
+ 
+ encodeStringExplicit :: Encoding enc => enc -> String -> Either EncodingException String
+-encodeStringExplicit e str = execStateT (encode e str) empty >>= return.toList.viewl
++encodeStringExplicit e str = execStateT (encode e str) empty >>= return . Foldable.toList . viewl
+ 
+ decodeString :: Encoding enc => enc -> String -> String
+ decodeString e str = evalState (decode e) str

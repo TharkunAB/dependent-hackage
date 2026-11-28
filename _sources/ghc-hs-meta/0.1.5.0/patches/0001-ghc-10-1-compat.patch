@@ -1,0 +1,159 @@
+diff --git a/src/Language/Haskell/Meta/Settings.hs b/src/Language/Haskell/Meta/Settings.hs
+index 5b84a83..8f50585 100644
+--- a/src/Language/Haskell/Meta/Settings.hs
++++ b/src/Language/Haskell/Meta/Settings.hs
+@@ -38,6 +38,10 @@ import HsSyn
+ import GHC.Driver.Config
+ #endif
+ 
++#if MIN_VERSION_ghc(9, 13, 0)
++import GHC.Unit.Types (stringToUnitId)
++#endif
++
+ #if MIN_VERSION_ghc(9,0,0)
+ import GHC.Parser.PostProcess
+ import GHC.Driver.Session
+@@ -98,6 +102,13 @@ fakeSettings = Settings
+   , sTargetPlatform=platform
+   , sPlatformMisc=platformMisc
+   , sToolSettings=toolSettings
++#if MIN_VERSION_ghc(9, 13, 0)
++  , sUnitSettings=UnitSettings
++      { unitSettings_baseUnitId=stringToUnitId "base"
++      , unitSettings_ghcUnitId=stringToUnitId "ghc"
++      , unitSettings_ghcInternalUnitId=stringToUnitId "ghc-internal"
++      }
++#endif
+   }
+ #elif MIN_VERSION_ghc(8, 10, 0)
+   { sGhcNameVersion=ghcNameVersion
+diff --git a/src/Language/Haskell/Meta/Translate.hs b/src/Language/Haskell/Meta/Translate.hs
+index 4bd1bdc..53ffa33 100644
+--- a/src/Language/Haskell/Meta/Translate.hs
++++ b/src/Language/Haskell/Meta/Translate.hs
+@@ -19,6 +19,9 @@ import HsTypes (HsWildCardBndrs (..), HsType (..), HsImplicitBndrs (HsIB), hsib_
+ #if MIN_VERSION_ghc(9,6,0)
+ import Language.Haskell.Syntax.Basic (FieldLabelString (..))
+ #endif
++#if MIN_VERSION_ghc(9,13,0)
++import Language.Haskell.Syntax.Text (HText, unpackHText)
++#endif
+ 
+ #if MIN_VERSION_ghc(8,10,0)
+ import GHC.Hs.Expr as Expr
+@@ -44,7 +47,9 @@ import GHC.Data.FastString
+ #if MIN_VERSION_ghc(9,2,0)
+ import GHC.Utils.Outputable (ppr)
+ import GHC.Types.Basic (Boxity(..))
++#if !MIN_VERSION_ghc(9,13,0)
+ import GHC.Types.SourceText (il_value, rationalFromFractionalLit)
++#endif
+ import GHC.Driver.Ppr (showSDoc)
+ #else
+ import GHC.Utils.Outputable (ppr, showSDoc)
+@@ -75,23 +80,36 @@ fl_value = rationalFromFractionalLit
+ 
+ 
+ 
++#if MIN_VERSION_ghc(9,13,0)
++unpackLitStr :: HText -> String
++unpackLitStr = unpackHText
++#else
++unpackLitStr :: FastString -> String
++unpackLitStr = unpackFS
++#endif
++
+ -----------------------------
+ 
+ toLit :: HsLit GhcPs -> TH.Lit
+ toLit (HsChar _ c) = TH.CharL c
+ toLit (HsCharPrim _ c) = TH.CharPrimL c
+-toLit (HsString _ s) = TH.StringL (unpackFS s)
++toLit (HsString _ s) = TH.StringL (unpackLitStr s)
+ toLit (HsStringPrim _ s) = TH.StringPrimL (B.unpack s)
+ toLit (HsInt _ i) = TH.IntegerL (il_value i)
+ toLit (HsIntPrim _ i) = TH.IntPrimL i
+ toLit (HsWordPrim _ i) = TH.WordPrimL i
+ toLit (HsInt64Prim _ i) = TH.IntegerL i
+ toLit (HsWord64Prim _ i) = TH.WordPrimL i
++#if MIN_VERSION_ghc(9,13,0)
++toLit (HsDouble _ f) = TH.DoublePrimL (fl_value f)
++toLit (HsNatural _ i) = TH.IntegerL (il_value i)
++#else
+ toLit (HsInteger _ i _) = TH.IntegerL i
+ toLit (HsRat _ f _) = TH.FloatPrimL (fl_value f)
++#endif
+ toLit (HsFloatPrim _ f) = TH.FloatPrimL (fl_value f)
+ toLit (HsDoublePrim _ f) = TH.DoublePrimL (fl_value f)
+-#if MIN_VERSION_ghc(9,12,0)
++#if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,13,0)
+ toLit (HsMultilineString _ s) = TH.StringL (unpackFS s)
+ #endif
+ #if MIN_VERSION_ghc(9,8,0)
+@@ -106,10 +124,17 @@ toLit HsWord32Prim{} = noTH "toLit" "HsWord32Prim"
+ toLit (XLit _) = noTH "toLit" "XLit"
+ #endif
+ 
++#if MIN_VERSION_ghc(9,13,0)
++toLit' :: OverLitVal GhcPs -> TH.Lit
++toLit' (HsIntegral i) = TH.IntegerL (il_value i)
++toLit' (HsFractional f) = TH.RationalL (fl_value f)
++toLit' (HsIsString s) = TH.StringL (unpackLitStr (sl_fs s))
++#else
+ toLit' :: OverLitVal -> TH.Lit
+ toLit' (HsIntegral i) = TH.IntegerL (il_value i)
+ toLit' (HsFractional f) = TH.RationalL (fl_value f)
+ toLit' (HsIsString _ fs) = TH.StringL (unpackFS fs)
++#endif
+ 
+ toType :: HsType GhcPs -> TH.Type
+ toType (HsWildCardTy _) = TH.WildCardT
+@@ -141,7 +166,10 @@ toExp _ (Expr.HsVar _ n) =
+         then TH.ConE (toName n')
+         else TH.VarE (toName n')
+ 
+-#if MIN_VERSION_ghc(9,0,0)
++#if MIN_VERSION_ghc(9,13,0)
++toExp _ (Expr.HsHole (Expr.HoleVar (unLoc -> n))) = TH.UnboundVarE (TH.mkName . occNameString . occName $ n)
++toExp _ (Expr.HsHole Expr.HoleError)              = noTH "toExp" "HoleError"
++#elif MIN_VERSION_ghc(9,0,0)
+ toExp _ (Expr.HsUnboundVar _ n)              = TH.UnboundVarE (TH.mkName . occNameString . occName $ n)
+ #else
+ toExp _ (Expr.HsUnboundVar _ n)              = TH.UnboundVarE (TH.mkName . occNameString . Expr.unboundVarOcc $ n)
+@@ -180,7 +208,9 @@ toExp d (Expr.NegApp _ e _)
+   = TH.AppE (TH.VarE 'negate) (toExp d . unLoc $ e)
+ 
+ -- NOTE: for lambda, there is only one match
+-#if MIN_VERSION_ghc(9,12,0)
++#if MIN_VERSION_ghc(9,13,0)
++toExp d (Expr.HsLam _ LamSingle (Expr.MG _ (unLoc -> (map unLoc -> [Expr.Match _ _ (map unLoc . unLoc -> ps) (Expr.GRHSs _ ((unLoc -> Expr.GRHS _ _ (unLoc -> e)) NonEmpty.:| []) _)]))))
++#elif MIN_VERSION_ghc(9,12,0)
+ toExp d (Expr.HsLam _ LamSingle (Expr.MG _ (unLoc -> (map unLoc -> [Expr.Match _ _ (map unLoc . unLoc -> ps) (Expr.GRHSs _ [unLoc -> Expr.GRHS _ _ (unLoc -> e)] _)]))))
+ #elif MIN_VERSION_ghc(9,10,0)
+ toExp d (Expr.HsLam _ LamSingle (Expr.MG _ (unLoc -> (map unLoc -> [Expr.Match _ _ (map unLoc -> ps) (Expr.GRHSs _ [unLoc -> Expr.GRHS _ _ (unLoc -> e)] _)]))))
+@@ -273,14 +303,14 @@ toExp _ (Expr.HsProjection _ (fmap unLoc -> locatedFields)) =
+     extractFieldLabel (DotFieldOcc _ locatedStr) = field_label <$> locatedStr
+     extractFieldLabel _ = error "Don't know how to handle XHsFieldLabel constructor..."
+   in
+-    TH.ProjectionE (NonEmpty.map (unpackFS . unLoc . extractFieldLabel) locatedFields)
++    TH.ProjectionE (NonEmpty.map (unpackLitStr . unLoc . extractFieldLabel) locatedFields)
+ 
+ toExp d (Expr.HsGetField _ expr locatedField) =
+   let
+     extractFieldLabel (DotFieldOcc _ locatedStr) = field_label <$> locatedStr
+     extractFieldLabel _ = error "Don't know how to handle XHsFieldLabel constructor..."
+   in
+-    TH.GetFieldE (toExp d (unLoc expr)) (unpackFS . unLoc . extractFieldLabel . unLoc $ locatedField)
++    TH.GetFieldE (toExp d (unLoc expr)) (unpackLitStr . unLoc . extractFieldLabel . unLoc $ locatedField)
+ #elif MIN_VERSION_ghc(9, 4, 0)
+ toExp _ (Expr.HsProjection _ locatedFields) =
+   let
+@@ -313,7 +343,7 @@ toExp d (Expr.HsGetField _ expr locatedField) =
+ 
+ 
+ #if (MIN_VERSION_ghc(9, 2, 0) && !MIN_VERSION_ghc(9, 6, 0)) || MIN_VERSION_ghc(9, 12, 0)
+-toExp _ (Expr.HsOverLabel _ fastString) = TH.LabelE (unpackFS fastString)
++toExp _ (Expr.HsOverLabel _ fastString) = TH.LabelE (unpackLitStr fastString)
+ #else
+ toExp _ (Expr.HsOverLabel _ _ fastString) = TH.LabelE (unpackFS fastString)
+ #endif

@@ -1,0 +1,34 @@
+diff --git a/src/Control/Monad/Operational.hs b/src/Control/Monad/Operational.hs
+index 8bbcffd..7dce50d 100644
+--- a/src/Control/Monad/Operational.hs
++++ b/src/Control/Monad/Operational.hs
+@@ -205,7 +205,6 @@ data ProgramT instr m a where
+ 
+     -- basic instances
+ instance Monad m => Monad (ProgramT instr m) where
+-    return = Lift . return
+     (>>=)  = Bind
+ 
+ instance MonadTrans (ProgramT instr) where
+@@ -215,7 +214,7 @@ instance Monad m => Functor (ProgramT instr m) where
+     fmap   = liftM
+ 
+ instance Monad m => Applicative (ProgramT instr m) where
+-    pure   = return
++    pure   = Lift . return
+     (<*>)  = ap
+ 
+ -- | Program made from a single primitive instruction.
+@@ -241,11 +240,10 @@ instance Monad m => Functor (ProgramViewT instr m) where
+     fmap f (instr :>>= cont) = instr :>>= (fmap f . cont)
+ 
+ instance Monad m => Applicative (ProgramViewT instr m) where
+-    pure = return
++    pure = Return
+     (<*>) = ap
+ 
+ instance Monad m => Monad (ProgramViewT instr m) where
+-    return = Return
+     Return a >>= cont = cont a
+     (instr :>>= cont1) >>= cont2 = instr :>>= (cont1 >=> unviewT . cont2)
+ 

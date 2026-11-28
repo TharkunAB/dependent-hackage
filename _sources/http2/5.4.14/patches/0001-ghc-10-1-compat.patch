@@ -1,0 +1,280 @@
+diff --git a/Network/HTTP2/Client/Run.hs b/Network/HTTP2/Client/Run.hs
+index ec7f876..34fe237 100644
+--- a/Network/HTTP2/Client/Run.hs
++++ b/Network/HTTP2/Client/Run.hs
+@@ -349,7 +349,7 @@ sendStreaming ctx@Context{..} strm strmbdy = do
+ 
+ exchangeSettings :: Context -> IO ()
+ exchangeSettings Context{..} = do
+-    connRxWS <- rxfBufSize <$> readIORef rxFlow
++    connRxWS <- fromIntegral . rxfBufSize <$> readIORef rxFlow
+     let frames = makeNegotiationFrames mySettings connRxWS
+         setframe = CFrames Nothing (connectionPreface : frames)
+     writeIORef myFirstSettings True
+diff --git a/Network/HTTP2/Client.hs b/Network/HTTP2/Client.hs
+index 6664442..6c7bad5 100644
+--- a/Network/HTTP2/Client.hs
++++ b/Network/HTTP2/Client.hs
+@@ -119,4 +119,3 @@ import Network.HTTP.Semantics.Client
+ import Network.HTTP2.Client.Run
+ import Network.HTTP2.Frame
+ import Network.HTTP2.H2 hiding (authority, scheme)
+-import Network.HTTP2.H2.OutBodyIface
+diff --git a/Network/HTTP2/H2/Config.hs b/Network/HTTP2/H2/Config.hs
+index baab3d8..bc94198 100644
+--- a/Network/HTTP2/H2/Config.hs
++++ b/Network/HTTP2/H2/Config.hs
+@@ -43,8 +43,8 @@ allocSimpleConfigWith s bufsiz usec giveUp = do
+     let confSendAll = sendAll s
+         confSendAllWith = Just $ \giveUp' bs -> sendAllWith s bs giveUp'
+     ref <- newIORef Nothing
+-    let confReadN = defaultReadNWith s ref giveUp
+-        confReadNWith = Just $ \stop -> defaultReadNWith s ref (void giveUp `orElse` stop)
++    let confReadN n = either (const mempty) id <$> defaultReadNWith s ref n giveUp
++        confReadNWith = Just $ \stop n -> either (const mempty) id <$> defaultReadNWith s ref n (void giveUp `orElse` stop)
+     let confPositionReadMaker = defaultPositionReadMaker
+     confTimeoutManager <- T.initialize usec
+     confMySockAddr <- getSocketName s
+diff --git a/Network/HTTP2/H2/Context.hs b/Network/HTTP2/H2/Context.hs
+index 66c9c11..66f6255 100644
+--- a/Network/HTTP2/H2/Context.hs
++++ b/Network/HTTP2/H2/Context.hs
+@@ -205,8 +205,8 @@ newContext roleInfo Config{..} cacheSiz connRxWS mySettings timmgr mdone = do
+     setHeaderListSizeLimit
+         (Just (fromMaybe defaultHeaderListSizeLimit (maxHeaderListSize mySettings)))
+         decodeDynamicTable
+-    txFlow          <- newTVarIO (newTxFlow defaultWindowSize) -- 64K
+-    rxFlow          <- newIORef (newRxFlow connRxWS)
++    txFlow          <- newTVarIO (newTxFlow $ fromIntegral defaultWindowSize) -- 64K
++    rxFlow          <- newIORef (newRxFlow $ fromIntegral connRxWS)
+     pingRate        <- newRate
+     settingsRate    <- newRate
+     emptyFrameRate  <- newRate
+diff --git a/Network/HTTP2/H2/OutBodyIface.hs b/Network/HTTP2/H2/OutBodyIface.hs
+index 479ac33..8dde674 100644
+--- a/Network/HTTP2/H2/OutBodyIface.hs
++++ b/Network/HTTP2/H2/OutBodyIface.hs
+@@ -4,7 +4,6 @@
+ {-# LANGUAGE RankNTypes #-}
+ 
+ module Network.HTTP2.H2.OutBodyIface (
+-    StreamTerminated (..),
+     withOutBodyIface,
+ ) where
+ 
+@@ -18,16 +17,6 @@ import Network.HTTP2.H2.Types
+ 
+ ----------------------------------------------------------------
+ 
+-data StreamTerminated
+-    = StreamPushedFinal
+-    | StreamCancelled
+-    | StreamOutOfScope
+-    | StreamRemoteReset ClosedCode
+-    deriving (Show)
+-    deriving anyclass (Exception)
+-
+-----------------------------------------------------------------
+-
+ withOutBodyIface
+     :: Context
+     -> Stream
+@@ -58,7 +47,7 @@ withOutBodyIface ctx@Context{outputQ} strm tbq unmask k = do
+                     -- 'checkNotTerminated' would have thrown an exception), it
+                     -- must mean that our peer send us a RST_STREAM, indicating
+                     -- that they do not want to receive any further messages.
+-                    throwSTM $ StreamRemoteReset code
++                    throwSTM $ closedCodeToError (streamNumber strm) code
+                 _otherwise ->
+                     return ()
+ 
+diff --git a/Network/HTTP2/H2/Receiver.hs b/Network/HTTP2/H2/Receiver.hs
+index 7de828e..370c78d 100644
+--- a/Network/HTTP2/H2/Receiver.hs
++++ b/Network/HTTP2/H2/Receiver.hs
+@@ -508,7 +508,7 @@ control FrameSettings header@FrameHeader{flags, streamId} bs Context{myFirstSett
+                     enqueueControl controlQ setframe
+                 else do
+                     -- Server side only
+-                    connRxWS <- rxfBufSize <$> readIORef rxFlow
++                    connRxWS <- fromIntegral . rxfBufSize <$> readIORef rxFlow
+                     let frames = makeNegotiationFrames mySettings connRxWS
+                         setframe = CFrames (Just peerAlist) (frames ++ [ack])
+                     writeIORef myFirstSettings True
+@@ -681,7 +681,7 @@ stream
+     strm@Stream{..} = do
+         DataFrame body <- guardIt $ decodeDataFrame header bs
+         -- FLOW CONTROL: WINDOW_UPDATE 0: recv: rejecting if over my limit
+-        okc <- atomicModifyIORef' rxFlow $ checkRxLimit payloadLength
++        okc <- atomicModifyIORef' rxFlow $ checkRxLimit $ fromIntegral payloadLength
+         unless okc $
+             E.throwIO $
+                 ConnectionErrorIsSent
+@@ -689,7 +689,7 @@ stream
+                     streamId
+                     "exceeds connection flow-control limit"
+         -- FLOW CONTROL: WINDOW_UPDATE: recv: rejecting if over my limit
+-        oks <- atomicModifyIORef' streamRxFlow $ checkRxLimit payloadLength
++        oks <- atomicModifyIORef' streamRxFlow $ checkRxLimit $ fromIntegral payloadLength
+         unless oks $
+             E.throwIO $
+                 ConnectionErrorIsSent
+diff --git a/Network/HTTP2/H2/Stream.hs b/Network/HTTP2/H2/Stream.hs
+index 5095e39..396ab23 100644
+--- a/Network/HTTP2/H2/Stream.hs
++++ b/Network/HTTP2/H2/Stream.hs
+@@ -50,8 +50,8 @@ newOddStream sid txwin rxwin =
+     Stream sid
+         <$> newTVarIO Idle
+         <*> newEmptyMVar
+-        <*> newTVarIO (newTxFlow txwin)
+-        <*> newIORef (newRxFlow rxwin)
++        <*> newTVarIO (newTxFlow $ fromIntegral txwin)
++        <*> newIORef (newRxFlow $ fromIntegral rxwin)
+         <*> newIORef Nothing
+         <*> newIORef Nothing
+         <*> newTVarIO False
+@@ -61,8 +61,8 @@ newEvenStream sid txwin rxwin =
+     Stream sid
+         <$> newTVarIO Reserved
+         <*> newEmptyMVar
+-        <*> newTVarIO (newTxFlow txwin)
+-        <*> newIORef (newRxFlow rxwin)
++        <*> newTVarIO (newTxFlow $ fromIntegral txwin)
++        <*> newIORef (newRxFlow $ fromIntegral rxwin)
+         <*> newIORef Nothing
+         <*> newIORef Nothing
+         <*> newTVarIO False
+diff --git a/Network/HTTP2/H2/Window.hs b/Network/HTTP2/H2/Window.hs
+index 886b857..f671580 100644
+--- a/Network/HTTP2/H2/Window.hs
++++ b/Network/HTTP2/H2/Window.hs
+@@ -19,11 +19,11 @@ import Network.HTTP2.H2.Types
+ 
+ getStreamWindowSize :: Stream -> IO WindowSize
+ getStreamWindowSize Stream{streamTxFlow} =
+-    txWindowSize <$> readTVarIO streamTxFlow
++    fromIntegral . txWindowSize <$> readTVarIO streamTxFlow
+ 
+ getConnectionWindowSize :: Context -> IO WindowSize
+ getConnectionWindowSize Context{txFlow} =
+-    txWindowSize <$> readTVarIO txFlow
++    fromIntegral . txWindowSize <$> readTVarIO txFlow
+ 
+ waitStreamWindowSize :: Stream -> IO ()
+ waitStreamWindowSize Stream{streamTxFlow} = atomically $ do
+@@ -31,7 +31,7 @@ waitStreamWindowSize Stream{streamTxFlow} = atomically $ do
+     check (w > 0)
+ 
+ connectionWindowSizeSTM :: Context -> STM WindowSize
+-connectionWindowSizeSTM Context{txFlow} = txWindowSize <$> readTVar txFlow
++connectionWindowSizeSTM Context{txFlow} = fromIntegral . txWindowSize <$> readTVar txFlow
+ 
+ waitConnectionWindowSize :: Context -> STM ()
+ waitConnectionWindowSize Context{txFlow} = do
+@@ -43,9 +43,9 @@ waitConnectionWindowSize Context{txFlow} = do
+ 
+ increaseWindowSize :: StreamId -> TVar TxFlow -> WindowSize -> IO ()
+ increaseWindowSize sid tvar n = do
+-    atomically $ modifyTVar' tvar $ \flow -> flow{txfLimit = txfLimit flow + n}
++    atomically $ modifyTVar' tvar $ \flow -> flow{txfLimit = txfLimit flow + fromIntegral n}
+     w <- txWindowSize <$> readTVarIO tvar
+-    when (isWindowOverflow w) $ do
++    when (w > fromIntegral maxWindowSize) $ do
+         let msg = fromString ("window update for stream " ++ show sid ++ " is overflow")
+             err =
+                 if isControl sid
+@@ -55,7 +55,9 @@ increaseWindowSize sid tvar n = do
+ 
+ increaseStreamWindowSize :: Stream -> WindowSize -> IO ()
+ increaseStreamWindowSize Stream{streamNumber, streamTxFlow} n =
+-    increaseWindowSize streamNumber streamTxFlow n
++    increaseStreamWindowSize'
++  where
++    increaseStreamWindowSize' = increaseWindowSize streamNumber streamTxFlow n
+ 
+ increaseConnectionWindowSize :: Context -> Int -> IO ()
+ increaseConnectionWindowSize Context{txFlow} n =
+@@ -66,7 +68,7 @@ decreaseWindowSize Context{txFlow} Stream{streamTxFlow} siz = do
+     dec txFlow
+     dec streamTxFlow
+   where
+-    dec tvar = atomically $ modifyTVar' tvar $ \flow -> flow{txfSent = txfSent flow + siz}
++    dec tvar = atomically $ modifyTVar' tvar $ \flow -> flow{txfSent = txfSent flow + fromIntegral siz}
+ 
+ ----------------------------------------------------------------
+ -- Sending window update
+@@ -87,9 +89,11 @@ informWindowUpdate _ _ 0 = return ()
+ informWindowUpdate ctx@Context{controlQ} Stream{streamNumber, streamRxFlow} len = do
+     unless (connectionCreditedOnArrival streamNumber) $
+         giveBackConnectionWindow ctx len
+-    mxs <- atomicModifyIORef streamRxFlow $ maybeOpenRxWindow len FCTWindowUpdate
++    mxs <-
++        atomicModifyIORef streamRxFlow $
++            maybeOpenRxWindow (fromIntegral len) FCTWindowUpdate
+     forM_ mxs $ \ws -> do
+-        let frame = windowUpdateFrame streamNumber ws
++        let frame = windowUpdateFrame streamNumber $ fromIntegral ws
+             cframe = CFrames Nothing [frame]
+         enqueueControl controlQ cframe
+ 
+@@ -104,7 +108,7 @@ informWindowUpdate ctx@Context{controlQ} Stream{streamNumber, streamRxFlow} len
+ informIgnoredData :: Context -> StreamId -> Int -> IO ()
+ informIgnoredData _ _ 0 = return ()
+ informIgnoredData ctx@Context{rxFlow} sid len = do
+-    ok <- atomicModifyIORef' rxFlow $ checkRxLimit len
++    ok <- atomicModifyIORef' rxFlow $ checkRxLimit $ fromIntegral len
+     unless ok $
+         E.throwIO $
+             ConnectionErrorIsSent
+@@ -119,9 +123,11 @@ informIgnoredData ctx@Context{rxFlow} sid len = do
+ giveBackConnectionWindow :: Context -> Int -> IO ()
+ giveBackConnectionWindow _ 0 = return ()
+ giveBackConnectionWindow Context{controlQ, rxFlow} len = do
+-    mxc <- atomicModifyIORef rxFlow $ maybeOpenRxWindow len FCTWindowUpdate
++    mxc <-
++        atomicModifyIORef rxFlow $ maybeOpenRxWindow (fromIntegral len) FCTWindowUpdate
+     forM_ mxc $ \ws ->
+-        enqueueControl controlQ $ CFrames Nothing [windowUpdateFrame 0 ws]
++        enqueueControl controlQ $
++            CFrames Nothing [windowUpdateFrame 0 $ fromIntegral ws]
+ 
+ -- This must be called after an application is finished
+ -- to adjust RX window.
+diff --git a/Network/HTTP2/Server/Worker.hs b/Network/HTTP2/Server/Worker.hs
+index 3862a11..94952a0 100644
+--- a/Network/HTTP2/Server/Worker.hs
++++ b/Network/HTTP2/Server/Worker.hs
+@@ -34,9 +34,11 @@ runServer conf server ctx@Context{..} strm req =
+         let req' = pauseRequestBody th
+             aux =
+                 defaultAux
+-                    { auxTimeHandle = th
+-                    , auxMySockAddr = mySockAddr
++                    { auxMySockAddr = mySockAddr
+                     , auxPeerSockAddr = peerSockAddr
++#if !MIN_VERSION_http_semantics(0,5,0)
++                    , auxTimeHandle = th
++#endif
+ #if MIN_VERSION_http_semantics(0,4,1)
+                     , auxSendInformational = sendInformational ctx strm
+ #endif
+diff --git a/http2.cabal b/http2.cabal
+index d318ae1..0c64824 100644
+--- a/http2.cabal
++++ b/http2.cabal
+@@ -115,12 +115,12 @@ library
+         bytestring >=0.10,
+         case-insensitive >=1.2 && <1.3,
+         containers >=0.6,
+-        http-semantics >= 0.4.2 && <0.5,
++        http-semantics >= 0.5 && <0.6,
+         http-types >=0.12 && <0.13,
+         iproute >= 1.7 && < 1.9,
+         network >=3.2.12,
+         network-byte-order >=0.1.7 && <0.2,
+-        network-control >=0.1 && <0.2,
++        network-control >=0.2 && <0.3,
+         stm >=2.5 && <2.6,
+         time-manager >=0.5 && <0.6,
+         unix-time >=0.4.11 && <0.7,

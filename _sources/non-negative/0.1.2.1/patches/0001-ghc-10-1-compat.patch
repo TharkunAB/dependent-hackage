@@ -1,0 +1,24 @@
+diff --git a/src/Numeric/NonNegative/ChunkyPrivate.hs b/src/Numeric/NonNegative/ChunkyPrivate.hs
+index 7c00f2b..04543f1 100644
+--- a/src/Numeric/NonNegative/ChunkyPrivate.hs
++++ b/src/Numeric/NonNegative/ChunkyPrivate.hs
+@@ -199,7 +199,6 @@ instance Semigroup (T a) where
+ 
+ instance Monoid (T a) where
+    mempty = zero
+-   mappend = lift2 (++)
+ 
+ instance (NonNeg.C a, Arbitrary a) => Arbitrary (T a) where
+    arbitrary = liftM Cons arbitrary
+diff --git a/src/Numeric/NonNegative/Wrapper.hs b/src/Numeric/NonNegative/Wrapper.hs
+index 1be075b..d85b4e8 100644
+--- a/src/Numeric/NonNegative/Wrapper.hs
++++ b/src/Numeric/NonNegative/Wrapper.hs
+@@ -112,7 +112,6 @@ instance (Num a) => Semigroup (T a) where
+ 
+ instance (Num a) => Monoid (T a) where
+    mempty = Cons 0
+-   mappend (Cons x) (Cons y) = Cons (x+y)
+    mconcat = Cons . sum . map toNumber
+ 
+ instance (Ord a, Num a) => NonNeg.C (T a) where

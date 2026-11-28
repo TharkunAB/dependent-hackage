@@ -1,0 +1,21 @@
+diff --git a/Text/Hamlet/Parse.hs b/Text/Hamlet/Parse.hs
+index 301843a..4da9f6c 100644
+--- a/Text/Hamlet/Parse.hs
++++ b/Text/Hamlet/Parse.hs
+@@ -36,7 +36,6 @@ import Language.Haskell.TH.Syntax hiding (Module)
+ data Result v = Error String | Ok v
+     deriving (Show, Eq, Read, Data, Typeable)
+ instance Monad Result where
+-    return = Ok
+     Error s >>= _ = Error s
+     Ok v >>= f = f v
+ #if MIN_VERSION_base(4,13,0)
+@@ -46,7 +45,7 @@ instance MonadFail Result where
+ instance Functor Result where
+     fmap = liftM
+ instance Applicative Result where
+-    pure = return
++    pure = Ok
+     (<*>) = ap
+ 
+ data Content = ContentRaw String

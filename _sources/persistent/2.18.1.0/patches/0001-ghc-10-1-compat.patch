@@ -1,0 +1,24 @@
+diff --git a/Database/Persist/ImplicitIdDef/Internal.hs b/Database/Persist/ImplicitIdDef/Internal.hs
+index 603ddd1..d5b3f86 100644
+--- a/Database/Persist/ImplicitIdDef/Internal.hs
++++ b/Database/Persist/ImplicitIdDef/Internal.hs
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE AllowAmbiguousTypes #-}
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE PolyKinds #-}
+ {-# LANGUAGE RankNTypes #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+@@ -202,8 +203,13 @@ fieldTypeFromTypeable = go (typeRep @t)
+                 FTTypeCon Nothing $ Text.pack $ tyConName tyCon
+             App trA trB ->
+                 FTApp (go trA) (go trB)
++#if MIN_VERSION_base(4,23,0)
++            _ ->
++                error "No functions in field defs."
++#else
+             Fun _ _ ->
+                 error "No functions in field defs."
++#endif
+ 
+ -- | Remove the default attribute of the 'ImplicitIdDef' column. This will
+ -- require you to provide an ID for the model with every insert, using

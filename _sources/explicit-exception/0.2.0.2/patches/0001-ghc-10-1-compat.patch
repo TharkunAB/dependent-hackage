@@ -1,0 +1,12 @@
+diff --git a/src/Control/Monad/Exception/Warning.hs b/src/Control/Monad/Exception/Warning.hs
+index 995c298..da03057 100644
+--- a/src/Control/Monad/Exception/Warning.hs
++++ b/src/Control/Monad/Exception/Warning.hs
+@@ -111,7 +111,6 @@ instance Applicative m => Applicative (WarnableT e m) where
+       WarnableT (fmap (<*>) f <*> x)
+ 
+ instance Monad m => Monad (WarnableT e m) where
+-   return = WarnableT . return . return
+    x0 >>= f =
+       WarnableT $
+       do Warnable ex x <- runWarnableT x0

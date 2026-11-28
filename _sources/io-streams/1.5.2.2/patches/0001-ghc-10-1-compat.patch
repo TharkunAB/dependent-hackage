@@ -1,0 +1,30 @@
+diff --git a/src/System/IO/Streams/Internal.hs b/src/System/IO/Streams/Internal.hs
+index a568a9a..b8ebf05 100644
+--- a/src/System/IO/Streams/Internal.hs
++++ b/src/System/IO/Streams/Internal.hs
+@@ -596,7 +596,6 @@ generatorBind (Generator m) f = Generator (m >>= either step value)
+ 
+ ------------------------------------------------------------------------------
+ instance Monad (Generator r) where
+-   return = Generator . return . Right
+    (>>=)  = generatorBind
+ 
+ 
+@@ -656,8 +655,6 @@ newtype Consumer c a = Consumer {
+ 
+ ------------------------------------------------------------------------------
+ instance Monad (Consumer c) where
+-    return = Consumer . return . Right
+-
+     (Consumer m) >>= f = Consumer $ m >>= either step value
+       where
+         step g  = return $! Left $! (>>= f) . g
+@@ -679,7 +676,7 @@ instance Functor (Consumer r) where
+ 
+ ------------------------------------------------------------------------------
+ instance Applicative (Consumer r) where
+-    pure = return
++    pure = Consumer . return . Right
+ 
+     m <*> n = do
+         f <- m
