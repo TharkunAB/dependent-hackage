@@ -1,0 +1,12 @@
+diff --git a/lib/Filesystem/Path.hs b/lib/Filesystem/Path.hs
+index df89efd..938d729 100644
+--- a/lib/Filesystem/Path.hs
++++ b/lib/Filesystem/Path.hs
+@@ -71,7 +71,6 @@ instance Sem.Semigroup FilePath where
+ 
+ instance M.Monoid FilePath where
+   mempty = empty
+-  mappend = append
+   mconcat = concat
+ 
+ -------------------------------------------------------------------------------

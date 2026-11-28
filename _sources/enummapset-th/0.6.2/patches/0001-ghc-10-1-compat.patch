@@ -1,0 +1,100 @@
+diff --git a/Data/EnumMapSetWrapper.hs b/Data/EnumMapSetWrapper.hs
+index d3ced9d..2a4ef3e 100644
+--- a/Data/EnumMapSetWrapper.hs
++++ b/Data/EnumMapSetWrapper.hs
+@@ -94,12 +94,22 @@ pos :: Name -> Type -> (Exp, Cxt, Type)
+ pos k typ = case typ of
+     ForallT tvs cxt t -> (wrap, [], ForallT tvs (nub $ cxt' ++ cxt) t') where
+         (wrap, cxt', t') = pos k t
++#if MIN_VERSION_template_haskell(2,25,0)
++    ForallMatchT _ t -> pos k t
++#endif
+ 
+     ArrowT `AppT` a `AppT` b -> (wrap, cxt, a' `arrT` b') where
+         (a'unwrap, a'cxt, a') = neg ki a
+         (b'wrap, b'cxt, b') = pos ko b
+         cxt = nub (a'cxt ++ b'cxt)
+         wrap = post b'wrap `o` pre a'unwrap
++#if MIN_VERSION_template_haskell(2,17,0)
++    (MulArrowT `AppT` _) `AppT` a `AppT` b -> (wrap, cxt, a' `arrT` b') where
++        (a'unwrap, a'cxt, a') = neg ki a
++        (b'wrap, b'cxt, b') = pos ko b
++        cxt = nub (a'cxt ++ b'cxt)
++        wrap = post b'wrap `o` pre a'unwrap
++#endif
+ 
+ #if MIN_VERSION_containers(0,5,1)
+     ConT ((==) ''Key -> True) ->
+@@ -148,11 +158,21 @@ pos k typ = case typ of
+ 
+ neg :: Name -> Type -> (Exp, Cxt, Type)
+ neg k typ = case typ of
++#if MIN_VERSION_template_haskell(2,25,0)
++    ForallMatchT _ t -> neg k t
++#endif
+     ArrowT `AppT` a `AppT` b -> (unwrap, cxt, a' `arrT` b') where
+         (a'wrap, a'cxt, a') = pos ki a
+         (b'unwrap, b'cxt, b') = neg ko b
+         cxt = nub (a'cxt ++ b'cxt)
+         unwrap = post b'unwrap `o` pre a'wrap
++#if MIN_VERSION_template_haskell(2,17,0)
++    (MulArrowT `AppT` _) `AppT` a `AppT` b -> (unwrap, cxt, a' `arrT` b') where
++        (a'wrap, a'cxt, a') = pos ki a
++        (b'unwrap, b'cxt, b') = neg ko b
++        cxt = nub (a'cxt ++ b'cxt)
++        unwrap = post b'unwrap `o` pre a'wrap
++#endif
+ 
+ #if MIN_VERSION_containers(0,5,1)
+     ConT ((==) ''Key -> True) ->
+@@ -197,12 +217,23 @@ substT from to = subT where
+         ForallT tvs cxt t -> ForallT tvs' cxt' (subT t) where
+             tvs' = nub (map subB tvs)
+             cxt' = nub (map subP cxt)
++#if MIN_VERSION_template_haskell(2,25,0)
++        ForallMatchT m t -> ForallMatchT m (subT t)
++#endif
+         _ -> typ
++#if MIN_VERSION_template_haskell(2,17,0)
++    subB :: TyVarBndr flag -> TyVarBndr flag
++    subB tv = case tv of
++        PlainTV ((==) from -> True) flag -> PlainTV to flag
++        KindedTV ((==) from -> True) flag k -> KindedTV to flag k
++        _ -> tv
++#else
+     subB :: TyVarBndr -> TyVarBndr
+     subB tv = case tv of
+         PlainTV ((==) from -> True) -> PlainTV to
+         KindedTV ((==) from -> True) k -> KindedTV to k
+         _ -> tv
++#endif
+     subP :: Pred -> Pred
+ #if MIN_VERSION_template_haskell(2,10,0)
+     subP = subT
+@@ -237,7 +268,11 @@ w, w' :: Name -> Q [Dec]
+         VarI _name (pos ko -> (e, cxt', typ')) _dec _fixity
+ #endif
+             <- reify name
++#if MIN_VERSION_template_haskell(2,17,0)
++        let ks = map (\v -> PlainTV v SpecifiedSpec) [ki, ko]
++#else
+         let ks = map PlainTV [ki, ko]
++#endif
+         let t' = (if subst then substT ko ki else id) $ case typ' of
+                 ForallT tvs cxt t ->
+                     ForallT (ks ++ tvs) (nub $ cxt' ++ cxt) t
+diff --git a/enummapset-th.cabal b/enummapset-th.cabal
+index 38d1009..96bcc31 100644
+--- a/enummapset-th.cabal
++++ b/enummapset-th.cabal
+@@ -44,8 +44,8 @@ library
+     build-depends:
+         base >= 4.9 && < 5,
+         deepseq >= 1.3,
+-        containers >= 0.5.3 && < 0.7,
+-        template-haskell >= 2.7 && < 2.17
++        containers >= 0.5.3 && < 0.9,
++        template-haskell >= 2.7 && < 2.26
+     include-dirs: include
+     ghc-options: -Wall
+     default-language: Haskell2010

@@ -1,0 +1,39 @@
+diff --git a/src/Language/Haskell/TH/Instances/Internal.hs b/src/Language/Haskell/TH/Instances/Internal.hs
+index 9dbaa71..972d5dc 100644
+--- a/src/Language/Haskell/TH/Instances/Internal.hs
++++ b/src/Language/Haskell/TH/Instances/Internal.hs
+@@ -29,7 +29,10 @@ deriveQuasiTrans qInstHead qRecoverExpr = do
+   return [instDec]
+   where
+     decomposeType :: Type -> (Cxt, Type)
+-    decomposeType (ForallT _tvbs ctxt ty) = (ctxt, ty)
++#if MIN_VERSION_template_haskell(2,25,0)
++    decomposeType (ForallMatchT _ ty)   = decomposeType ty
++#endif
++    decomposeType (ForallT _tvbs ctxt ty) = (ctxt, snd (decomposeType ty))
+     decomposeType ty                      = ([],   ty)
+ 
+     qInstMethDecs :: [Q Dec]
+@@ -77,6 +80,9 @@ deriveQuasiTrans qInstHead qRecoverExpr = do
+ #endif
+ #if MIN_VERSION_template_haskell(2,19,0)
+             , ('qGetPackageRoot,     [| MTL.lift qGetPackageRoot |])
++#endif
++#if MIN_VERSION_template_haskell(2,23,0)
++            , ('qRunQ,               [| MTL.lift . qRunQ |])
+ #endif
+             ]
+ 
+diff --git a/th-orphans.cabal b/th-orphans.cabal
+index 29b076d..00639a1 100644
+--- a/th-orphans.cabal
++++ b/th-orphans.cabal
+@@ -33,7 +33,7 @@ extra-source-files: CHANGELOG.md, README.md
+ 
+ library
+   build-depends:      base >= 4.9 && < 5,
+-                      template-haskell >= 2.11 && < 2.25,
++                      template-haskell >= 2.11 && < 2.26,
+                       th-compat >= 0.1 && < 0.2,
+                       -- https://github.com/mboes/th-lift/issues/14
+                       th-lift >= 0.7.1,

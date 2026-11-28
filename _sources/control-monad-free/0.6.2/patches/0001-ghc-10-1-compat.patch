@@ -1,0 +1,37 @@
+diff --git a/Control/Monad/Free/Improve.hs b/Control/Monad/Free/Improve.hs
+index 1c5f531..9574abd 100644
+--- a/Control/Monad/Free/Improve.hs
++++ b/Control/Monad/Free/Improve.hs
+@@ -34,11 +34,10 @@ instance Functor (C mu) where
+ --  fmap f (C m) = C (m . (.f))
+ 
+ instance Monad (C mu) where
+-  return a = C (\h -> h a)
+   C p >>= k = C (\h -> p (\a -> case k a of C q -> q h))
+ 
+ instance Applicative (C mu) where
+-  pure = return
++  pure a = C (\h -> h a)
+   (<*>) = ap
+ 
+ instance Functor f => MonadFree f (C (Free f)) where
+diff --git a/Control/Monad/Free.hs b/Control/Monad/Free.hs
+index 9ec9179..62d229c 100644
+--- a/Control/Monad/Free.hs
++++ b/Control/Monad/Free.hs
+@@ -81,7 +81,6 @@ instance Traversable f => Traversable (Free f) where
+     traverse f (Impure a) = Impure <$> traverse (traverse f) a
+ 
+ instance Functor f => Monad (Free f) where
+-    return          = Pure
+     Pure a    >>= f = f a
+     Impure fa >>= f = Impure (fmap (>>= f) fa)
+ 
+@@ -146,7 +145,6 @@ instance (Functor f, Functor a, Monad a) => Applicative (FreeT f a) where
+     (<*>) = ap
+ 
+ instance (Functor f, Monad m) => Monad (FreeT f m) where
+-    return = FreeT . return . Left
+     m >>= f = FreeT $ unFreeT m >>= \r ->
+         case r of
+              Left  x  -> unFreeT $ f x

@@ -1,0 +1,31 @@
+diff --git a/matrix.cabal b/matrix.cabal
+index 5e6192e..11e0790 100644
+--- a/matrix.cabal
++++ b/matrix.cabal
+@@ -27,7 +27,7 @@ library
+                , semigroups >= 0.9
+                , loop >= 0.2
+   exposed-modules: Data.Matrix
+-  ghc-options: -Wall -O2 -fstatic-argument-transformation
++  ghc-options: -Wall -O2
+ 
+ benchmark matrix-mult
+   default-language: Haskell2010
+@@ -37,7 +37,7 @@ benchmark matrix-mult
+   build-depends: base == 4.*
+                , matrix
+                , criterion
+-  ghc-options: -O2 -fstatic-argument-transformation
++  ghc-options: -O2
+ 
+ 
+ benchmark matrix-rref
+@@ -48,7 +48,7 @@ benchmark matrix-rref
+   build-depends: base == 4.*
+                , matrix
+                , criterion
+-  ghc-options: -O2 -fstatic-argument-transformation
++  ghc-options: -O2
+ 
+ test-Suite matrix-test
+   default-language: Haskell2010

@@ -1,0 +1,85 @@
+diff --git a/Data/Time/LocalTime/TimeZone/Series.hs b/Data/Time/LocalTime/TimeZone/Series.hs
+index 7bb085e..99989fd 100644
+--- a/Data/Time/LocalTime/TimeZone/Series.hs
++++ b/Data/Time/LocalTime/TimeZone/Series.hs
+@@ -31,6 +31,7 @@ where
+ import Data.Time (UTCTime, LocalTime, TimeZone(timeZoneSummerOnly),
+                   ZonedTime(ZonedTime),
+                   utcToLocalTime, localTimeToUTC)
++#if !MIN_VERSION_time(1,15,0)
+ #if MIN_VERSION_time(1,9,1)
+ import Data.Time.Format.Internal
+   ( FormatTime(formatCharacter)
+@@ -39,12 +40,13 @@ import Data.Time.Format.Internal
+              , substituteTimeSpecifier
+              )
+   )
++import Data.Proxy (Proxy(Proxy))
+ #else
+ import Data.Time (FormatTime(formatCharacter), ParseTime(buildTime))
+ #endif
++#endif
+ import Data.List (partition)
+ import Data.Maybe (listToMaybe, fromMaybe)
+-import Data.Proxy (Proxy(Proxy))
+ import Data.Typeable (Typeable)
+ import Control.Arrow (first)
+ import Control.DeepSeq (NFData(..))
+@@ -93,6 +95,7 @@ instance Read TimeZoneSeries where
+ instance NFData TimeZoneSeries where
+   rnf tzs = rnf (tzsTimeZone tzs, tzsTransitions tzs)
+ 
++#if !MIN_VERSION_time(1,15,0)
+ instance ParseTime TimeZoneSeries where
+   buildTime locale = mapBuiltTime (flip TimeZoneSeries []) . buildTime locale
+ #if MIN_VERSION_time(1,9,1)
+@@ -108,6 +111,7 @@ mapBuiltTime = fmap
+ mapBuiltTime :: a -> a
+ mapBuiltTime = id
+ #endif
++#endif
+ 
+ -- | The latest non-summer @TimeZone@ in a @TimeZoneSeries@ is in some
+ -- sense representative of the timezone.
+@@ -117,6 +121,7 @@ latestNonSummer (TimeZoneSeries d cs) = fromMaybe d . listToMaybe $
+   where
+     tzs = map snd cs
+ 
++#if !MIN_VERSION_time(1,15,0)
+ instance FormatTime TimeZoneSeries where
+   formatCharacter =
+     fmap (mapFormatCharacter latestNonSummer) .
+@@ -134,6 +139,7 @@ mapFormatCharacter f g locale mpado mwidth = g locale mpado mwidth . f
+ mapFormatCharacter :: (a -> b) -> (c -> d -> b -> z) -> c -> d -> a -> z
+ mapFormatCharacter f g locale mpado = g locale mpado . f
+ #endif
++#endif
+ 
+ -- | Given a timezone represented by a @TimeZoneSeries@, and a @UTCTime@,
+ -- provide the state of the timezone's clocks at that time.
+@@ -209,6 +215,7 @@ instance Show ZoneSeriesTime where
+ instance Read ZoneSeriesTime where
+     readsPrec n = map (first zonedTimeToZoneSeriesTime) . readsPrec n
+ 
++#if !MIN_VERSION_time(1,15,0)
+ instance ParseTime ZoneSeriesTime where
+   buildTime locale = mapBuiltTime zonedTimeToZoneSeriesTime . buildTime locale
+ #if MIN_VERSION_time(1,9,1)
+@@ -226,6 +233,7 @@ instance FormatTime ZoneSeriesTime where
+ zoneSeriesTimeToZonedTime :: ZoneSeriesTime -> ZonedTime
+ zoneSeriesTimeToZonedTime zst =
+   ZonedTime (zoneSeriesTimeToLocalTime zst) (zoneSeriesTimeZone zst)
++#endif
+ 
+ -- | Use a trivial @TimeZoneSeries@ containing only the @TimeZone@
+ -- of the @ZonedTime@, and use it to define a @ZoneSeriesTime@.
+diff --git a/timezone-series.cabal b/timezone-series.cabal
+index c615fe1..33bb275 100644
+--- a/timezone-series.cabal
++++ b/timezone-series.cabal
+@@ -33,4 +33,4 @@ Library
+   Default-extensions:  DeriveDataTypeable
+   Build-depends:       base >= 4.4 && < 5
+                      , deepseq
+-                     , time (>= 1.1.4 && < 1.9) || (>= 1.9.1 && < 1.15)
++                     , time (>= 1.1.4 && < 1.9) || (>= 1.9.1 && < 1.16)

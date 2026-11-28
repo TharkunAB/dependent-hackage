@@ -1,0 +1,32 @@
+diff --git a/src/Data/Graph/DGraph.hs b/src/Data/Graph/DGraph.hs
+index 159f339..6c78e27 100644
+--- a/src/Data/Graph/DGraph.hs
++++ b/src/Data/Graph/DGraph.hs
+@@ -74,10 +74,9 @@ instance (Hashable v, Eq v, Read v, Read e) => Read (DGraph v e) where
+ 
+ instance (Hashable v, Eq v) => Monoid (DGraph v e) where
+     mempty = empty
+-    mappend = union
+ 
+ instance (Hashable v, Eq v) => Semigroup (DGraph v e) where
+-    (<>) = mappend
++    (<>) = union
+ 
+ instance (Hashable v, Eq v) => Functor (DGraph v) where
+     fmap f (DGraph s g) = DGraph s $ fmap (fmap f) g
+diff --git a/src/Data/Graph/UGraph.hs b/src/Data/Graph/UGraph.hs
+index c0913cd..146b83a 100644
+--- a/src/Data/Graph/UGraph.hs
++++ b/src/Data/Graph/UGraph.hs
+@@ -60,10 +60,9 @@ instance (Hashable v, Eq v, Read v, Read e) => Read (UGraph v e) where
+ 
+ instance (Hashable v, Eq v) => Monoid (UGraph v e) where
+     mempty = empty
+-    mappend = union
+ 
+ instance (Hashable v, Eq v) => Semigroup (UGraph v e) where
+-    (<>) = mappend
++    (<>) = union
+ 
+ instance (Hashable v, Eq v) => Functor (UGraph v) where
+     fmap f (UGraph s g) = UGraph s $ fmap (fmap f) g

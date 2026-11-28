@@ -1,0 +1,36 @@
+diff --git a/src/Test/QuickCheck/Classes/Base.hs b/src/Test/QuickCheck/Classes/Base.hs
+index c048ec4..5e78df0 100644
+--- a/src/Test/QuickCheck/Classes/Base.hs
++++ b/src/Test/QuickCheck/Classes/Base.hs
+@@ -251,7 +251,6 @@ instance Semigroup Status where
+ 
+ instance Monoid Status where
+   mempty = Good
+-  mappend = (SG.<>)
+ 
+ -- | In older versions of GHC, Proxy is not poly-kinded,
+ --   so we provide Proxy1.
+diff --git a/src/Test/QuickCheck/Classes/Generic.hs b/src/Test/QuickCheck/Classes/Generic.hs
+index bea09df..add0965 100644
+--- a/src/Test/QuickCheck/Classes/Generic.hs
++++ b/src/Test/QuickCheck/Classes/Generic.hs
+@@ -89,7 +89,6 @@ instance (Applicative f, Semigroup a) => Semigroup (GApply f a) where
+ 
+ instance (Applicative f, Monoid a) => Monoid (GApply f a) where
+   mempty = GApply $ pure mempty
+-  mappend (GApply x) (GApply y) = GApply $ liftA2 (MD.<>) x y
+ 
+ instance (Eq1 f, Eq a) => Eq (GApply f a) where
+   GApply a == GApply b = eq1 a b
+diff --git a/src/Test/QuickCheck/Classes/Internal.hs b/src/Test/QuickCheck/Classes/Internal.hs
+index 5397bce..1e6e7d0 100644
+--- a/src/Test/QuickCheck/Classes/Internal.hs
++++ b/src/Test/QuickCheck/Classes/Internal.hs
+@@ -337,7 +337,6 @@ instance (Applicative f, Monoid a) => Semigroup (Apply f a) where
+ 
+ instance (Applicative f, Monoid a) => Monoid (Apply f a) where
+   mempty = Apply $ pure mempty
+-  mappend = (SG.<>)
+ 
+ #if HAVE_UNARY_LAWS
+ #if HAVE_QUANTIFIED_CONSTRAINTS

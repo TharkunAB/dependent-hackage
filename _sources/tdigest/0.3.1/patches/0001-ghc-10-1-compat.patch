@@ -1,0 +1,25 @@
+diff --git a/src/Data/TDigest/Tree/Internal.hs b/src/Data/TDigest/Tree/Internal.hs
+index 261e4a8..e608415 100644
+--- a/src/Data/TDigest/Tree/Internal.hs
++++ b/src/Data/TDigest/Tree/Internal.hs
+@@ -73,7 +73,6 @@ instance KnownNat comp => Reducer Double (TDigest comp) where
+ 
+ instance  KnownNat comp => Monoid (TDigest comp) where
+     mempty  = emptyTDigest
+-    mappend = combineDigest
+ 
+ -- | 'TDigest' has only strict fields.
+ instance NFData (TDigest comp) where
+diff --git a/tdigest.cabal b/tdigest.cabal
+index 1629735..26d0b1b 100644
+--- a/tdigest.cabal
++++ b/tdigest.cabal
+@@ -43,7 +43,7 @@ library
+ 
+   -- GHC boot libraries
+   build-depends:
+-    , base          >=4.12.0.0 && <4.22
++    , base          >=4.12.0.0 && <4.24
+     , binary        >=0.8.6.0  && <0.10
+     , deepseq       >=1.4.4.0  && <1.6
+     , transformers  >=0.5.6.2  && <0.7

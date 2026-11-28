@@ -1,0 +1,21 @@
+diff --git a/src/Database/Record/FromSql.hs b/src/Database/Record/FromSql.hs
+index 34dbf10..3a02684 100644
+--- a/src/Database/Record/FromSql.hs
++++ b/src/Database/Record/FromSql.hs
+@@ -93,7 +93,6 @@ runToRecord r = fst . runTakeRecord r
+ 
+ -- | 'Monad' instance like parser 'Monad'.
+ instance Monad (RecordFromSql q) where
+-  return a = createRecordFromSql ((,) a)
+   ma >>= fmb =
+     createRecordFromSql
+     (\vals -> let (a, vals') = runTakeRecord ma vals
+@@ -105,7 +104,7 @@ instance Functor (RecordFromSql q) where
+ 
+ -- | Derived 'Applicative' instance from 'Monad' instance
+ instance Applicative (RecordFromSql q) where
+-  pure  = return
++  pure a = createRecordFromSql ((,) a)
+   (<*>) = ap
+ 
+ -- | Derivation rule of 'RecordFromSql' parser function object for Haskell tuple (,) type.

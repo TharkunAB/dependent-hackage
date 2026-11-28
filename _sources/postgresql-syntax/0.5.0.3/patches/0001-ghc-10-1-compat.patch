@@ -1,0 +1,12 @@
+diff --git a/postgresql-syntax.cabal b/postgresql-syntax.cabal
+index 7b0795f..dbfe76d 100644
+--- a/postgresql-syntax.cabal
++++ b/postgresql-syntax.cabal
+@@ -253,6 +253,7 @@ library
+     PostgresqlSyntax
+ 
+   build-depends:
++    base >=4.12 && <5,
+     postgresql-syntax:internal
+ 
+ test-suite hspec-test

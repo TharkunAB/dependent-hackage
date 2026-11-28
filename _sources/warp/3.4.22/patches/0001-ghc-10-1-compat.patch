@@ -1,0 +1,74 @@
+diff --git a/Network/Wai/Handler/Warp/HTTP2.hs b/Network/Wai/Handler/Warp/HTTP2.hs
+index 7f99a8b..92e2307 100644
+--- a/Network/Wai/Handler/Warp/HTTP2.hs
++++ b/Network/Wai/Handler/Warp/HTTP2.hs
+@@ -80,7 +80,7 @@ http2 settings ii conn transport app peersa th bs = do
+     when ok $
+         endedNormally $
+             H2.run H2.defaultServerConfig conf $
+-                http2server "Warp HTTP/2" settings ii transport peersa app
++                http2serverWithHandle (Just th) "Warp HTTP/2" settings ii transport peersa app
+   where
+     -- http2 ends a connection which has run its course with
+     -- 'ConnectionIsClosed', which is no exception to report.
+@@ -110,7 +110,18 @@ http2server
+     -> SockAddr
+     -> Application
+     -> H2.Server
+-http2server label settings ii transport addr app h2req0 aux0 response = do
++http2server = http2serverWithHandle Nothing
++
++http2serverWithHandle
++    :: Maybe T.Handle
++    -> String
++    -> S.Settings
++    -> InternalInfo
++    -> Transport
++    -> SockAddr
++    -> Application
++    -> H2.Server
++http2serverWithHandle mth label settings ii transport addr app h2req0 aux0 response = do
+     tid <- myThreadId
+     labelThread tid (label ++ " http2server " ++ show addr)
+     req0 <- toWAIRequest h2req0 aux0
+@@ -153,12 +164,16 @@ http2server label settings ii transport addr app h2req0 aux0 response = do
+                         logSent (h2rsp, [], responseStatus ersp)
+     return ()
+   where
+-    toWAIRequest h2req aux = toRequest ii settings addr hdr bdylen bdy th transport
++    toWAIRequest h2req _aux = toRequest ii settings addr hdr bdylen bdy th transport
+       where
+         !hdr = H2.requestHeaders h2req
+         !bdy = H2.getRequestBodyChunk h2req
+         !bdylen = H2.requestBodySize h2req
+-        !th = H2.auxTimeHandle aux
++#if MIN_VERSION_http_semantics(0,5,0)
++        !th = fromMaybe T.emptyHandle mth
++#else
++        !th = fromMaybe (H2.auxTimeHandle _aux) mth
++#endif
+ 
+     logResponse = S.settingsLogger settings
+ 
+diff --git a/warp.cabal b/warp.cabal
+index dd30917..07ec52f 100644
+--- a/warp.cabal
++++ b/warp.cabal
+@@ -107,7 +107,7 @@ library
+         hashable,
+         http-date,
+         http-types >=0.12 && <1,
+-        http-semantics >=0.4 && <0.5,
++        http-semantics >=0.4 && <0.6,
+         http2 >=5.4 && <5.5,
+         iproute >=1.3.1,
+         recv >=0.1.3 && <0.2.0,
+@@ -254,7 +254,7 @@ test-suite spec
+         http-client,
+         http-date,
+         http-types >=0.12,
+-        http-semantics >=0.4 && <0.5,
++        http-semantics >=0.4 && <0.6,
+         http2 >=5.4 && <5.5,
+         iproute >=1.3.1,
+         network,

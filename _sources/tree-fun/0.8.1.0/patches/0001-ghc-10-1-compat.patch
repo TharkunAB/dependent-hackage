@@ -1,0 +1,13 @@
+diff --git a/src/Math/TreeFun/Tree.hs b/src/Math/TreeFun/Tree.hs
+index 62ca675..490e179 100644
+--- a/src/Math/TreeFun/Tree.hs
++++ b/src/Math/TreeFun/Tree.hs
+@@ -9,7 +9,7 @@ module Math.TreeFun.Tree where
+ 
+ -- Built-in
+ import Data.List
+-import Data.Tree
++import Data.Tree hiding (leaves)
+ import qualified Data.Map as M
+ import Data.Maybe
+ import qualified Data.Sequence as S

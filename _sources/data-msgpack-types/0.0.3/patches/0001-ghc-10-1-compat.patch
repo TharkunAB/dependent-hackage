@@ -1,0 +1,13 @@
+diff --git a/src/Data/MessagePack/Types/Option.hs b/src/Data/MessagePack/Types/Option.hs
+index 823cfef..bf4c74c 100644
+--- a/src/Data/MessagePack/Types/Option.hs
++++ b/src/Data/MessagePack/Types/Option.hs
+@@ -33,8 +33,6 @@ instance Applicative Option where
+   None   <*> _ = None
+ 
+ instance Monad Option where
+-  return = Some
+-
+   None   >>= _ = None
+   Some x >>= f = f x
+ #if (MIN_VERSION_base(4,13,0))

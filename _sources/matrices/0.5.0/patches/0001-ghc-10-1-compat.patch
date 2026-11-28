@@ -1,0 +1,41 @@
+diff --git a/src/Data/Matrix/Sparse/Generic.hs b/src/Data/Matrix/Sparse/Generic.hs
+index d5b6aaf..2d3749d 100644
+--- a/src/Data/Matrix/Sparse/Generic.hs
++++ b/src/Data/Matrix/Sparse/Generic.hs
+@@ -132,7 +132,17 @@ fromAscAL (r,c) n al = CSR r c values ci rp
+         col <- GM.new n
+         row <- GM.new (r+1)
+ 
+-        ((i,_),_) <- foldM (f v col row) ((-1,-1),0) al
++        ((i,_),_) <- foldM (\((i',j'), acc) ((i,j),x) ->
++            if i > i' || (i == i' && j > j')
++               then do
++                   GM.write v acc x
++                   GM.write col acc j
++                   let stride = i - i'
++                   when (stride > 0) $ forM_ [0..stride-1] $ \s -> GM.write row (i-s) acc
++
++                   return ((i,j), acc+1)
++               else error $ printf "Input must be sorted by row and then by column: (%d,%d) >= (%d,%d)" i' j' i j
++            ) ((-1,-1),0) al
+ 
+         let stride = r - i
+         forM_ [0..stride-1] $ \s -> GM.write row (r-s) n
+@@ -140,17 +150,6 @@ fromAscAL (r,c) n al = CSR r c values ci rp
+         col' <- G.unsafeFreeze col
+         row' <- G.unsafeFreeze row
+         return (v', col', row')
+-
+-    f v col row ((i',j'), acc) ((i,j),x) =
+-        if i > i' || (i == i' && j > j')
+-           then do
+-               GM.write v acc x
+-               GM.write col acc j
+-               let stride = i - i'
+-               when (stride > 0) $ forM_ [0..stride-1] $ \s -> GM.write row (i-s) acc
+-
+-               return ((i,j), acc+1)
+-           else error $ printf "Input must be sorted by row and then by column: (%d,%d) >= (%d,%d)" i' j' i j
+ {-# INLINE fromAscAL #-}
+ 
+ binarySearchByBounds :: U.Vector Int -> Int -> Int -> Int -> Maybe Int

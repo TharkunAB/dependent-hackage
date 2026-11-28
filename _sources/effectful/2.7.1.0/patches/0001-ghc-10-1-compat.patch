@@ -1,0 +1,60 @@
+diff --git a/src/Effectful/Concurrent/Chan/Strict.hs b/src/Effectful/Concurrent/Chan/Strict.hs
+index becb14a..95228a8 100644
+--- a/src/Effectful/Concurrent/Chan/Strict.hs
++++ b/src/Effectful/Concurrent/Chan/Strict.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Lifted "Control.Concurrent.Chan.Strict".
+ --
+ -- @since 2.4.0.0
+@@ -18,8 +19,8 @@ module Effectful.Concurrent.Chan.Strict
+   , writeList2Chan
+   ) where
+ 
+-import Control.Concurrent.Chan.Strict (Chan)
+-import Control.Concurrent.Chan.Strict qualified as C
++import "strict-mutable-base" Control.Concurrent.Chan.Strict (Chan)
++import "strict-mutable-base" Control.Concurrent.Chan.Strict qualified as C
+ 
+ import Effectful
+ import Effectful.Concurrent.Effect
+diff --git a/src/Effectful/Concurrent/MVar/Strict.hs b/src/Effectful/Concurrent/MVar/Strict.hs
+index b518727..5645904 100644
+--- a/src/Effectful/Concurrent/MVar/Strict.hs
++++ b/src/Effectful/Concurrent/MVar/Strict.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Lifted "Control.Concurrent.MVar.Strict".
+ --
+ -- @since 2.4.0.0
+@@ -30,8 +31,8 @@ module Effectful.Concurrent.MVar.Strict
+   ) where
+ 
+ import System.Mem.Weak (Weak)
+-import Control.Concurrent.MVar.Strict (MVar)
+-import Control.Concurrent.MVar.Strict qualified as M
++import "strict-mutable-base" Control.Concurrent.MVar.Strict (MVar)
++import "strict-mutable-base" Control.Concurrent.MVar.Strict qualified as M
+ 
+ import Effectful
+ import Effectful.Concurrent.Effect
+diff --git a/src/Effectful/Prim/IORef/Strict.hs b/src/Effectful/Prim/IORef/Strict.hs
+index 9230f97..1460d86 100644
+--- a/src/Effectful/Prim/IORef/Strict.hs
++++ b/src/Effectful/Prim/IORef/Strict.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE PackageImports #-}
+ -- | Lifted "Data.IORef.Strict".
+ --
+ -- @since 2.4.0.0
+@@ -19,8 +20,8 @@ module Effectful.Prim.IORef.Strict
+   , mkWeakIORef
+   ) where
+ 
+-import Data.IORef.Strict (IORef)
+-import Data.IORef.Strict qualified as Ref
++import "strict-mutable-base" Data.IORef.Strict (IORef)
++import "strict-mutable-base" Data.IORef.Strict qualified as Ref
+ import System.Mem.Weak (Weak)
+ 
+ import Effectful

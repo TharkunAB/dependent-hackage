@@ -1,0 +1,74 @@
+diff --git a/essence-of-live-coding.cabal b/essence-of-live-coding.cabal
+index 0c28ca0..7d42587 100644
+--- a/essence-of-live-coding.cabal
++++ b/essence-of-live-coding.cabal
+@@ -44,7 +44,7 @@ source-repository this
+ 
+ common opts
+   build-depends:
+-      base >= 4.13 && < 4.22
++      base >= 4.13 && < 4.24
+     , transformers >= 0.5
+     , containers >= 0.6
+     , syb >= 0.7
+@@ -145,7 +145,7 @@ executable TestExceptions
+   main-is: TestExceptions.hs
+   hs-source-dirs: app
+   build-depends:
+-      base >= 4.13 && < 4.22
++      base >= 4.13 && < 4.24
+     , essence-of-live-coding
+     , transformers >= 0.5
+   default-language:    Haskell2010
+@@ -154,7 +154,7 @@ executable TestNonBlocking
+   main-is: TestNonBlocking.hs
+   hs-source-dirs: app
+   build-depends:
+-      base >= 4.13 && < 4.22
++      base >= 4.13 && < 4.24
+     , transformers >= 0.5
+     , essence-of-live-coding
+   default-language:    Haskell2010
+diff --git a/src/LiveCoding/Cell/Util.hs b/src/LiveCoding/Cell/Util.hs
+index 817f5dc..acc7eaf 100644
+--- a/src/LiveCoding/Cell/Util.hs
++++ b/src/LiveCoding/Cell/Util.hs
+@@ -9,7 +9,7 @@ import Control.Arrow
+ import Control.Monad (guard, join)
+ import Control.Monad.IO.Class
+ import Data.Data (Data)
+-import Data.Foldable (toList)
++import qualified Data.Foldable as Foldable
+ import Data.Functor (void)
+ import Data.Maybe
+ 
+@@ -123,7 +123,7 @@ fifoList = arr fromList >>> fifo
+ 
+ -- | Like 'fifoList', but generalised to any 'Foldable'.
+ fifoFoldable :: (Monad m, Data a, Foldable f) => Cell m (f a) (Maybe a)
+-fifoFoldable = arr toList >>> fifoList
++fifoFoldable = arr Foldable.toList >>> fifoList
+ 
+ -- | Returns 'True' iff the current input value is 'True' and the last input value was 'False'.
+ edge :: (Monad m) => Cell m Bool Bool
+diff --git a/src/LiveCoding/CellExcept.lhs b/src/LiveCoding/CellExcept.lhs
+index 35716dd..e19a74f 100644
+--- a/src/LiveCoding/CellExcept.lhs
++++ b/src/LiveCoding/CellExcept.lhs
+@@ -44,7 +44,7 @@ instance Monad m => Functor (CellExcept a b m) where
+   fmap = liftM
+ 
+ instance Monad m => Applicative (CellExcept a b m) where
+-  pure = return
++  pure = Return
+   (<*>) = ap
+ 
+ instance MFunctor (CellExcept a b) where
+@@ -58,7 +58,6 @@ instance MFunctor (CellExcept a b) where
+ The \mintinline{haskell}{Monad} instance is now trivial:
+ \begin{code}
+ instance Monad m => Monad (CellExcept a b m) where
+-  return = Return
+   (>>=) = Bind
+ \end{code}
+ As is typical for operational monads, all of the effort now goes into the interpretation function:

@@ -1,0 +1,22 @@
+diff --git a/src/Text/Printer.hs b/src/Text/Printer.hs
+index 12b17ef..42c8b18 100644
+--- a/src/Text/Printer.hs
++++ b/src/Text/Printer.hs
+@@ -289,8 +289,6 @@ instance Semigroup PrettyPrinter where
+ instance Monoid PrettyPrinter where
+   mempty = PP.empty
+   {-# INLINE mempty #-}
+-  mappend = (S.<>)
+-  {-# INLINE mappend #-}
+ #endif
+ 
+ instance Printer PrettyPrinter where
+@@ -452,8 +450,6 @@ instance Semigroup p ⇒ Semigroup (LinePrinter p) where
+ instance Monoid p ⇒ Monoid (LinePrinter p) where
+   mempty = LinePrinter $ const mempty
+   {-# INLINE mempty #-}
+-  mappend x y = LinePrinter $ \l → mappend (linePrinter x l) (linePrinter y l)
+-  {-# INLINE mappend #-}
+   mconcat xs = LinePrinter $ \l → mconcat (map (\x → linePrinter x l) xs)
+   {-# INLINE mconcat #-}
+ 

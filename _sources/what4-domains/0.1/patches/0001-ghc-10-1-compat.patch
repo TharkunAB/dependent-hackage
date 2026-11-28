@@ -1,0 +1,39 @@
+diff --git a/what4-domains.cabal b/what4-domains.cabal
+index 77dd557..afbf122 100644
+--- a/what4-domains.cabal
++++ b/what4-domains.cabal
+@@ -48,10 +48,8 @@ common bldflags
+     -Wall
+     -Werror=ambiguous-fields
+     -Werror=deferred-type-errors
+-    -Werror=deprecated-flags
+     -Werror=deprecations
+     -Werror=deriving-defaults
+-    -Werror=deriving-typeable
+     -Werror=dodgy-foreign-imports
+     -Werror=duplicate-exports
+     -Werror=empty-enumerations
+@@ -72,7 +70,6 @@ common bldflags
+     -Werror=missing-signatures
+     -Werror=name-shadowing
+     -Werror=noncanonical-monad-instances
+-    -Werror=noncanonical-monoid-instances
+     -Werror=operator-whitespace
+     -Werror=operator-whitespace-ext-conflict
+     -Werror=orphans
+@@ -110,11 +107,14 @@ common bldflags
+     ghc-options:
+       -Werror=incomplete-export-warnings
+ 
+-  if impl(ghc >= 9.10)
++  if impl(ghc >= 9.10) && impl(ghc < 9.14)
+     ghc-options:
+       -Werror=badly-staged-types
+       -Werror=data-kinds-tc
+       -Werror=deprecated-type-abstractions
++
++  if impl(ghc >= 9.10)
++    ghc-options:
+       -Werror=incomplete-record-selectors
+       -Werror=inconsistent-flags
+ 

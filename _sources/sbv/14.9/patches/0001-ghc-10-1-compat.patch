@@ -1,0 +1,273 @@
+diff --git a/Data/SBV/Compilers/C/Backend.hs b/Data/SBV/Compilers/C/Backend.hs
+index 947a7a0..b279b4c 100644
+--- a/Data/SBV/Compilers/C/Backend.hs
++++ b/Data/SBV/Compilers/C/Backend.hs
+@@ -11,7 +11,7 @@
+ 
+ {-# LANGUAGE TupleSections #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.Compilers.C.Backend(compileToC, compileToCLib, compileToC', compileToCLib') where
+ 
+diff --git a/Data/SBV/Control/Utils.hs b/Data/SBV/Control/Utils.hs
+index 432409e..df8e027 100644
+--- a/Data/SBV/Control/Utils.hs
++++ b/Data/SBV/Control/Utils.hs
+@@ -22,7 +22,7 @@
+ {-# LANGUAGE TypeApplications       #-}
+ {-# LANGUAGE ViewPatterns           #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror -Wno-orphans #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-orphans -Wno-x-partial #-}
+ 
+ module Data.SBV.Control.Utils (
+        io
+diff --git a/Data/SBV/Core/AlgReals.hs b/Data/SBV/Core/AlgReals.hs
+index 67a386e..1e66d3c 100644
+--- a/Data/SBV/Core/AlgReals.hs
++++ b/Data/SBV/Core/AlgReals.hs
+@@ -15,7 +15,7 @@
+ {-# LANGUAGE DeriveGeneric      #-}
+ {-# LANGUAGE FlexibleInstances  #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror -Wno-orphans #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-orphans -Wno-x-partial #-}
+ 
+ module Data.SBV.Core.AlgReals (
+              AlgReal(..)
+diff --git a/Data/SBV/Core/Model.hs b/Data/SBV/Core/Model.hs
+index 040683c..65cf59c 100644
+--- a/Data/SBV/Core/Model.hs
++++ b/Data/SBV/Core/Model.hs
+@@ -28,7 +28,7 @@
+ {-# LANGUAGE TypeOperators           #-}
+ {-# LANGUAGE UndecidableInstances    #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror -Wno-orphans #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-orphans -Wno-x-partial #-}
+ 
+ module Data.SBV.Core.Model (
+     Mergeable(..), Equality(..), EqSymbolic(..), OrdSymbolic(..)
+diff --git a/Data/SBV/List.hs b/Data/SBV/List.hs
+index 5cd1bab..c0c6a62 100644
+--- a/Data/SBV/List.hs
++++ b/Data/SBV/List.hs
+@@ -28,7 +28,7 @@
+ {-# LANGUAGE TypeFamilies           #-}
+ {-# LANGUAGE UndecidableInstances   #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror -Wno-orphans #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-orphans -Wno-x-partial #-}
+ 
+ module Data.SBV.List (
+         -- * Length, emptiness
+diff --git a/Data/SBV/SCase.hs b/Data/SBV/SCase.hs
+index 78ed0b8..795f0c8 100644
+--- a/Data/SBV/SCase.hs
++++ b/Data/SBV/SCase.hs
+@@ -22,7 +22,7 @@
+ {-# LANGUAGE LambdaCase            #-}
+ {-# LANGUAGE TemplateHaskellQuotes #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.SCase (sCase, pCase) where
+ 
+diff --git a/Data/SBV/SMT/SMT.hs b/Data/SBV/SMT/SMT.hs
+index 32cd639..399643e 100644
+--- a/Data/SBV/SMT/SMT.hs
++++ b/Data/SBV/SMT/SMT.hs
+@@ -21,7 +21,7 @@
+ {-# LANGUAGE UndecidableInstances       #-}
+ {-# LANGUAGE ViewPatterns               #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.SMT.SMT (
+        -- * Model extraction
+diff --git a/Data/SBV/SMT/SMTLib2.hs b/Data/SBV/SMT/SMTLib2.hs
+index b20e2ca..3f68f6d 100644
+--- a/Data/SBV/SMT/SMTLib2.hs
++++ b/Data/SBV/SMT/SMTLib2.hs
+@@ -14,7 +14,7 @@
+ {-# LANGUAGE ScopedTypeVariables #-}
+ {-# LANGUAGE ViewPatterns        #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.SMT.SMTLib2(cvt, cvtExp, cvtCV, cvtInc, declUserFuns, constructTables, setSMTOption) where
+ 
+diff --git a/Data/SBV/TP/TP.hs b/Data/SBV/TP/TP.hs
+index 91c6305..3d27aad 100644
+--- a/Data/SBV/TP/TP.hs
++++ b/Data/SBV/TP/TP.hs
+@@ -20,7 +20,7 @@
+ {-# LANGUAGE TypeFamilyDependencies #-}
+ {-# LANGUAGE TypeOperators          #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.TP.TP (
+          Proposition, Proof, proofOf, assumptionFromProof, Instantiatable(..), Inst(..)
+diff --git a/Data/SBV/TP/Utils.hs b/Data/SBV/TP/Utils.hs
+index fbe54e6..4ce93d6 100644
+--- a/Data/SBV/TP/Utils.hs
++++ b/Data/SBV/TP/Utils.hs
+@@ -20,7 +20,7 @@
+ {-# LANGUAGE TypeAbstractions           #-}
+ {-# LANGUAGE TypeApplications           #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.TP.Utils (
+          TP, runTP, runTPWith, tryTP, whenDryRun, unlessDryRun, Proof(..), ProofObj(..), assumptionFromProof, sorry, quickCheckProof, noTermCheckProof
+diff --git a/Data/SBV/Tools/Polynomial.hs b/Data/SBV/Tools/Polynomial.hs
+index 469d8d4..a5e1aa6 100644
+--- a/Data/SBV/Tools/Polynomial.hs
++++ b/Data/SBV/Tools/Polynomial.hs
+@@ -13,7 +13,7 @@
+ {-# LANGUAGE FlexibleInstances    #-}
+ {-# LANGUAGE UndecidableInstances #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.Tools.Polynomial (
+         -- * Polynomial arithmetic and CRCs
+diff --git a/Data/SBV/Utils/Lib.hs b/Data/SBV/Utils/Lib.hs
+index a9841ae..418d81c 100644
+--- a/Data/SBV/Utils/Lib.hs
++++ b/Data/SBV/Utils/Lib.hs
+@@ -12,7 +12,7 @@
+ {-# LANGUAGE ScopedTypeVariables #-}
+ {-# LANGUAGE TypeApplications    #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.Utils.Lib ( mlift2, mlift3, mlift4, mlift5, mlift6, mlift7, mlift8
+                           , joinArgs, splitArgs
+diff --git a/Data/SBV/Utils/SExpr.hs b/Data/SBV/Utils/SExpr.hs
+index 830ef64..a81e38e 100644
+--- a/Data/SBV/Utils/SExpr.hs
++++ b/Data/SBV/Utils/SExpr.hs
+@@ -11,7 +11,7 @@
+ 
+ {-# LANGUAGE BangPatterns #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Data.SBV.Utils.SExpr ( SExpr(..), parenDeficit, parseSExpr
+                             , parseSExprFunction, makeHaskellFunction, formatFunctionResponse
+diff --git a/Documentation/SBV/Examples/BitPrecise/PrefixSum.hs b/Documentation/SBV/Examples/BitPrecise/PrefixSum.hs
+index 621cebd..5457611 100644
+--- a/Documentation/SBV/Examples/BitPrecise/PrefixSum.hs
++++ b/Documentation/SBV/Examples/BitPrecise/PrefixSum.hs
+@@ -16,7 +16,7 @@
+ {-# LANGUAGE RankNTypes          #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.BitPrecise.PrefixSum where
+ 
+diff --git a/Documentation/SBV/Examples/Optimization/Enumerate.hs b/Documentation/SBV/Examples/Optimization/Enumerate.hs
+index d8932c5..7ae2736 100644
+--- a/Documentation/SBV/Examples/Optimization/Enumerate.hs
++++ b/Documentation/SBV/Examples/Optimization/Enumerate.hs
+@@ -15,7 +15,7 @@
+ {-# LANGUAGE TypeApplications  #-}
+ {-# LANGUAGE TypeFamilies      #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.Optimization.Enumerate where
+ 
+diff --git a/Documentation/SBV/Examples/Puzzles/Counts.hs b/Documentation/SBV/Examples/Puzzles/Counts.hs
+index 47ee33d..595acb8 100644
+--- a/Documentation/SBV/Examples/Puzzles/Counts.hs
++++ b/Documentation/SBV/Examples/Puzzles/Counts.hs
+@@ -25,7 +25,7 @@
+ --
+ -----------------------------------------------------------------------------
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.Puzzles.Counts where
+ 
+diff --git a/Documentation/SBV/Examples/Puzzles/U2Bridge.hs b/Documentation/SBV/Examples/Puzzles/U2Bridge.hs
+index 350eef2..974c404 100644
+--- a/Documentation/SBV/Examples/Puzzles/U2Bridge.hs
++++ b/Documentation/SBV/Examples/Puzzles/U2Bridge.hs
+@@ -15,7 +15,7 @@
+ {-# LANGUAGE TemplateHaskell   #-}
+ {-# LANGUAGE TypeApplications  #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.Puzzles.U2Bridge where
+ 
+diff --git a/Documentation/SBV/Examples/Queries/FourFours.hs b/Documentation/SBV/Examples/Queries/FourFours.hs
+index 96a4441..f4e7ccc 100644
+--- a/Documentation/SBV/Examples/Queries/FourFours.hs
++++ b/Documentation/SBV/Examples/Queries/FourFours.hs
+@@ -23,7 +23,7 @@
+ {-# LANGUAGE TemplateHaskell   #-}
+ {-# LANGUAGE TypeApplications  #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.Queries.FourFours where
+ 
+diff --git a/Documentation/SBV/Examples/TP/Lists.hs b/Documentation/SBV/Examples/TP/Lists.hs
+index 20d3b8b..949eea1 100644
+--- a/Documentation/SBV/Examples/TP/Lists.hs
++++ b/Documentation/SBV/Examples/TP/Lists.hs
+@@ -19,7 +19,7 @@
+ {-# LANGUAGE TypeAbstractions    #-}
+ {-# LANGUAGE TypeApplications    #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.TP.Lists (
+      -- * Append
+diff --git a/Documentation/SBV/Examples/TP/Reverse.hs b/Documentation/SBV/Examples/TP/Reverse.hs
+index ab96f01..c30f53d 100644
+--- a/Documentation/SBV/Examples/TP/Reverse.hs
++++ b/Documentation/SBV/Examples/TP/Reverse.hs
+@@ -21,7 +21,7 @@
+ {-# LANGUAGE ScopedTypeVariables #-}
+ {-# LANGUAGE TypeApplications    #-}
+ 
+-{-# OPTIONS_GHC -Wall -Werror #-}
++{-# OPTIONS_GHC -Wall -Werror -Wno-x-partial #-}
+ 
+ module Documentation.SBV.Examples.TP.Reverse where
+ 
+diff --git a/sbv.cabal b/sbv.cabal
+index 9070488..121a0ba 100644
+--- a/sbv.cabal
++++ b/sbv.cabal
+@@ -39,7 +39,7 @@ source-repository head
+ 
+ common common-settings
+    default-language: Haskell2010
+-   ghc-options     : -Wall
++   ghc-options     : -Wall -Wno-x-partial
+    build-depends   : base >= 4.19.2 && < 5
+    other-extensions: AllowAmbiguousTypes
+                      BangPatterns

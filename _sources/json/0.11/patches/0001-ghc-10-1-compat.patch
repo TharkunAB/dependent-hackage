@@ -1,0 +1,38 @@
+diff --git a/Text/JSON/String.hs b/Text/JSON/String.hs
+index fd36852..d8d41d8 100644
+--- a/Text/JSON/String.hs
++++ b/Text/JSON/String.hs
+@@ -51,11 +51,10 @@ newtype GetJSON a = GetJSON { un :: String -> Either String (a,String) }
+ 
+ instance Functor GetJSON where fmap = liftM
+ instance A.Applicative GetJSON where
+-  pure  = return
++  pure x = GetJSON (\s -> Right (x,s))
+   (<*>) = ap
+ 
+ instance Monad GetJSON where
+-  return x        = GetJSON (\s -> Right (x,s))
+   GetJSON m >>= f = GetJSON (\s -> case m s of
+                                      Left err -> Left err
+                                      Right (a,s1) -> un (f a) s1)
+diff --git a/Text/JSON.hs b/Text/JSON.hs
+index cdeaef8..eae00f3 100644
+--- a/Text/JSON.hs
++++ b/Text/JSON.hs
+@@ -124,7 +124,7 @@ instance Functor Result where fmap = liftM
+ 
+ instance Applicative Result where
+   (<*>) = ap
+-  pure  = return
++  pure  = Ok
+ 
+ instance Alternative Result where
+   Ok a    <|> _ = Ok a
+@@ -137,7 +137,6 @@ instance MonadPlus Result where
+   mzero          = Error "Result: MonadPlus.empty"
+ 
+ instance Monad Result where
+-  return x      = Ok x
+   Ok a >>= f    = f a
+   Error x >>= _ = Error x
+ 

@@ -1,0 +1,12 @@
+diff --git a/bson.cabal b/bson.cabal
+index 4892bf0..ff2f931 100644
+--- a/bson.cabal
++++ b/bson.cabal
+@@ -25,6 +25,7 @@ Extra-Source-Files: CHANGELOG.md
+ 
+ Flag _old-network
+   description: Control whether to use <http://hackage.haskell.org/package/network-bsd network-bsd>
++  default: False
+   manual: False
+ 
+ Library

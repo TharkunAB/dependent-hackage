@@ -1,0 +1,73 @@
+diff --git a/src/Data/Arity/Linear/Internal.hs b/src/Data/Arity/Linear/Internal.hs
+index 2970e60..4e55cd4 100644
+--- a/src/Data/Arity/Linear/Internal.hs
++++ b/src/Data/Arity/Linear/Internal.hs
+@@ -1,6 +1,10 @@
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE FlexibleInstances #-}
+ {-# LANGUAGE LinearTypes #-}
++#if __GLASGOW_HASKELL__ >= 912
++{-# LANGUAGE NoModifiers #-}
++#endif
+ {-# LANGUAGE MultiParamTypeClasses #-}
+ {-# LANGUAGE StandaloneKindSignatures #-}
+ {-# LANGUAGE TypeFamilies #-}
+diff --git a/src/Prelude/Linear/Internal.hs b/src/Prelude/Linear/Internal.hs
+index fe64e53..439680b 100644
+--- a/src/Prelude/Linear/Internal.hs
++++ b/src/Prelude/Linear/Internal.hs
+@@ -1,6 +1,10 @@
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE BangPatterns #-}
+ {-# LANGUAGE LambdaCase #-}
+ {-# LANGUAGE LinearTypes #-}
++#if __GLASGOW_HASKELL__ >= 912
++{-# LANGUAGE NoModifiers #-}
++#endif
+ {-# LANGUAGE PolyKinds #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+ {-# LANGUAGE TypeOperators #-}
+diff --git a/src/Prelude/Linear.hs b/src/Prelude/Linear.hs
+index f6661df..2732068 100644
+--- a/src/Prelude/Linear.hs
++++ b/src/Prelude/Linear.hs
+@@ -1,4 +1,8 @@
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE LinearTypes #-}
++#if __GLASGOW_HASKELL__ >= 912
++{-# LANGUAGE NoModifiers #-}
++#endif
+ {-# LANGUAGE NoImplicitPrelude #-}
+ -- TODO: Disabled while we still support GHC 9.2 to enable
+ -- the import of the empty TypeEq module there.
+diff --git a/src/Unsafe/Linear.hs b/src/Unsafe/Linear.hs
+index 8b186fa..ed27197 100644
+--- a/src/Unsafe/Linear.hs
++++ b/src/Unsafe/Linear.hs
+@@ -1,8 +1,12 @@
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE AllowAmbiguousTypes #-}
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE FlexibleInstances #-}
+ {-# LANGUAGE GADTs #-}
+ {-# LANGUAGE LinearTypes #-}
++#if __GLASGOW_HASKELL__ >= 912
++{-# LANGUAGE NoModifiers #-}
++#endif
+ {-# LANGUAGE MultiParamTypeClasses #-}
+ {-# LANGUAGE PolyKinds #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+diff --git a/src-version-changes/ghc96/after/Data/Tuple/Linear/Compat.hs b/src-version-changes/ghc96/after/Data/Tuple/Linear/Compat.hs
+index 5df823c..71c9f90 100644
+--- a/src-version-changes/ghc96/after/Data/Tuple/Linear/Compat.hs
++++ b/src-version-changes/ghc96/after/Data/Tuple/Linear/Compat.hs
+@@ -1,4 +1,8 @@
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE LinearTypes #-}
++#if __GLASGOW_HASKELL__ >= 912
++{-# LANGUAGE NoModifiers #-}
++#endif
+ 
+ module Data.Tuple.Linear.Compat where
+ 

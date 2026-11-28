@@ -1,0 +1,13 @@
+diff --git a/integration.cabal b/integration.cabal
+index 0861e8a..5f2265c 100644
+--- a/integration.cabal
++++ b/integration.cabal
+@@ -26,7 +26,7 @@ library
+ 
+   hs-source-dirs: src
+ 
+-  ghc-options: -O2 -fexcess-precision -Wall -fspec-constr -fliberate-case -fstatic-argument-transformation -fspec-constr-count=10
++  ghc-options: -O2 -Wall -fspec-constr -fliberate-case -fstatic-argument-transformation -fspec-constr-count=10
+ 
+ source-repository head
+   type: git

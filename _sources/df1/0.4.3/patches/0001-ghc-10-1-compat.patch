@@ -1,0 +1,20 @@
+diff --git a/lib/Df1/Types.hs b/lib/Df1/Types.hs
+index d6d2696..e35ae8a 100644
+--- a/lib/Df1/Types.hs
++++ b/lib/Df1/Types.hs
+@@ -26,7 +26,7 @@ module Df1.Types
+ import Control.Exception (SomeException)
+ import Data.Coerce (coerce)
+ import qualified Data.Fixed as Fixed
+-import Data.Foldable (toList)
++import qualified Data.Foldable as Foldable
+ import Data.Int (Int16, Int32, Int64, Int8)
+ import Data.Semigroup (Semigroup ((<>)))
+ import Data.Sequence as Seq
+@@ -610,5 +610,5 @@ instance ToPath (Seq.Seq Path) where
+ -- 'path' = 'Seq.fromList' . 'toList'
+ -- @
+ instance {-# OVERLAPPABLE #-} (Foldable f) => ToPath (f Path) where
+-   path = Seq.fromList . toList
++   path = Seq.fromList . Foldable.toList
+    {-# INLINE path #-}
