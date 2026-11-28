@@ -1,4 +1,7 @@
 {-# LANGUAGE CPP #-}
+#if MIN_VERSION_ghc(10,1,0)
+{-# OPTIONS_GHC -Wno-x-internalPprMessages #-}
+#endif
 
 module Development.IDE.GHC.Compat.Outputable (
     SDoc,
@@ -71,6 +74,16 @@ import           GHC.Utils.Panic
 
 #if MIN_VERSION_ghc(9,7,0)
 import           GHC.Types.Error              (defaultDiagnosticOpts)
+#endif
+
+#if MIN_VERSION_ghc(10,1,0)
+import           GHC.Data.Bag                 (Bag)
+
+pprMsgEnvelopeBagWithLoc :: Error.Diagnostic a => Bag (MsgEnvelope a) -> [SDoc]
+pprMsgEnvelopeBagWithLoc = internalPprMessages
+
+pprMessages :: Error.Diagnostic a => Error.DiagnosticOpts a -> Messages a -> SDoc
+pprMessages _ = vcat . internalPprMessages . Error.getMessages
 #endif
 
 type PrintUnqualified = NamePprCtx

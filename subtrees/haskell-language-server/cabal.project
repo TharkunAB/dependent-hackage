@@ -1,29 +1,14 @@
 packages:
          ./
-         ./shake-bench
          ./hls-graph
          ./ghcide
          ./hls-plugin-api
-         ./hls-test-utils
 
-index-state: 2026-10-28T18:26:46Z
+tests: False
 
-tests: True
-test-show-details: direct
-
-benchmarks: True
+benchmarks: False
 
 write-ghc-environment-files: never
-
--- Many of our tests only work single-threaded, and the only way to
--- ensure tasty runs everything purely single-threaded is to pass
--- this at the top-level
-test-options: -j1
-
--- Make sure dependencies are build with haddock so we get
--- haddock shown on hover
-package *
-  ghc-options: -haddock
 
 constraints:
   ghc-check -ghc-check-use-package-abis,

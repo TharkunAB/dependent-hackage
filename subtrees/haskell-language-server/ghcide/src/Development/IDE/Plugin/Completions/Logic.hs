@@ -71,7 +71,11 @@ import           Development.IDE.Spans.AtPoint            (pointCommand)
 
 
 import qualified Development.IDE.Plugin.Completions.Types as C
+#if MIN_VERSION_ghc(9,15,0)
+import qualified GHC.Hs                                   as GHCHs
+#endif
 import           GHC.Plugins                              (Depth (AllTheWay),
+                                                           combineSrcSpans,
                                                            mkUserStyle,
                                                            neverQualify,
                                                            sdocStyle)
@@ -107,7 +111,7 @@ getCContext pos pm
   , pos `isInsideSrcSpan` r
   = Just (ModuleContext (moduleNameString modName))
 
-  | Just (L (locA -> r) _) <- exportList
+  | Just r <- exportSpan
   , pos `isInsideSrcSpan` r
   = Just ExportContext
 
@@ -121,8 +125,18 @@ getCContext pos pm
   = Nothing
 
   where decl = hsmodDecls $ unLoc $ pm_parsed_source pm
+#if MIN_VERSION_ghc(9,15,0)
+        moduleHeader = fmap hsModuleName <$> (hsmodName $ unLoc $ pm_parsed_source pm)
+        exportSpan = case hsmodAnn (hsmodExt (unLoc (pm_parsed_source pm))) of
+          GHCHs.EpAnn _ annsMod _
+            | let (openTok, closeTok, _) = GHCHs.am_exports annsMod
+            , Just _ <- hsmodExports $ unLoc $ pm_parsed_source pm
+            -> Just (combineSrcSpans (GHCHs.getHasLoc openTok) (GHCHs.getHasLoc closeTok))
+          _ -> Nothing
+#else
         moduleHeader = hsmodName $ unLoc $ pm_parsed_source pm
-        exportList = hsmodExports $ unLoc $ pm_parsed_source pm
+        exportSpan = locA . getLoc <$> (hsmodExports $ unLoc $ pm_parsed_source pm)
+#endif
         imports = hsmodImports $ unLoc $ pm_parsed_source pm
 
         go :: LHsDecl GhcPs -> Maybe Context
@@ -142,11 +156,22 @@ getCContext pos pm
         importGo :: GHC.LImportDecl GhcPs -> Maybe Context
         importGo (L (locA -> r) impDecl)
           | pos `isInsideSrcSpan` r
+#if MIN_VERSION_ghc(9,15,0)
+          = importInline importModuleName (fmap (fmap (const (L impListSpan ()))) $ ideclImportList impDecl)
+#else
           = importInline importModuleName (fmap (fmap reLoc) $ ideclImportList impDecl)
+#endif
           <|> Just (ImportContext importModuleName)
 
           | otherwise = Nothing
-          where importModuleName = moduleNameString $ unLoc $ ideclName impDecl
+          where
+#if MIN_VERSION_ghc(9,15,0)
+                importModuleName = moduleNameString $ hsModuleName $ unLoc $ ideclName impDecl
+                (_, openTok, closeTok, _) = GHCHs.importDeclImportList (GHCHs.ideclAnn (GHCHs.ideclExt impDecl))
+                impListSpan = combineSrcSpans (GHCHs.getHasLoc openTok) (GHCHs.getHasLoc closeTok)
+#else
+                importModuleName = moduleNameString $ unLoc $ ideclName impDecl
+#endif
 
         -- importInline :: String -> Maybe (Bool,  GHC.Located [LIE GhcPs]) -> Maybe Context
         importInline modName (Just (EverythingBut, L r _))
@@ -253,7 +278,11 @@ mkNameCompItem doc thingParent origName provenance isInfix !imp mod = CI {..}
         ExtendImport
           { doc,
             thingParent,
+#if MIN_VERSION_ghc(9,15,0)
+            importName = showModName $ hsModuleName $ unLoc $ ideclName $ unLoc x,
+#else
             importName = showModName $ unLoc $ ideclName $ unLoc x,
+#endif
             importQual = getImportQual x,
             newThing = printOutputable origName
           }
@@ -323,10 +352,17 @@ cacheDataProducer uri visibleMods curMod globalEnv inScopeEnv limports =
       importMap = Map.fromList [ (l, imp) | imp@(L (locA -> (RealSrcSpan l _)) _) <- limports ]
 
       iDeclToModName :: ImportDecl GhcPs -> ModuleName
+#if MIN_VERSION_ghc(9,15,0)
+      iDeclToModName = hsModuleName . unLoc . ideclName
+
+      asNamespace :: ImportDecl GhcPs -> ModuleName
+      asNamespace imp = maybe (iDeclToModName imp) (hsModuleName . GHC.unLoc) (ideclAs imp)
+#else
       iDeclToModName = unLoc . ideclName
 
       asNamespace :: ImportDecl GhcPs -> ModuleName
       asNamespace imp = maybe (iDeclToModName imp) GHC.unLoc (ideclAs imp)
+#endif
       -- Full canonical names of imported modules
       importDeclarations = map unLoc limports
 
@@ -386,7 +422,7 @@ cacheDataProducer uri visibleMods curMod globalEnv inScopeEnv limports =
                   | isDataConName n
                   , Just flds <- Map.lookup parent fieldMap
                   , not (null flds) ->
-                    [mkRecordSnippetCompItem uri mbParent (printOutputable originName) (map (T.pack . unpackFS . field_label) flds) (ImportedFrom mn) imp']
+                    [mkRecordSnippetCompItem uri mbParent (printOutputable originName) (map printOutputable flds) (ImportedFrom mn) imp']
                 _ -> []
 
         in mkNameCompItem uri mbParent originName (ImportedFrom mn) Nothing imp' (nameModule_maybe n)
@@ -417,14 +453,22 @@ localCompletionsForParsedModule uri pm@ParsedModule{pm_parsed_source = L _ HsMod
   where
     typeSigIds = Set.fromList
         [ identifier
+#if MIN_VERSION_ghc(10,1,0)
+            | L _ (SigD _ (TypeSig _ _ ids _)) <- hsmodDecls
+#else
             | L _ (SigD _ (TypeSig _ ids _)) <- hsmodDecls
+#endif
             , L _ identifier <- ids
             ]
     hasTypeSig = (`Set.member` typeSigIds) . unLoc
 
     compls = concat
         [ case decl of
+#if MIN_VERSION_ghc(10,1,0)
+            SigD _ (TypeSig _ _ ids typ) ->
+#else
             SigD _ (TypeSig _ ids typ) ->
+#endif
                 [mkComp identifier CompletionItemKind_Function (Just $ showForSnippet typ) | identifier <- ids]
             ValD _ FunBind{fun_id} ->
                 [ mkComp fun_id CompletionItemKind_Function Nothing
@@ -433,6 +477,15 @@ localCompletionsForParsedModule uri pm@ParsedModule{pm_parsed_source = L _ HsMod
             ValD _ PatBind{pat_lhs} ->
                 [mkComp identifier CompletionItemKind_Variable Nothing
                 | VarPat _ identifier <- listify (\(_ :: Pat GhcPs) -> True) pat_lhs]
+#if MIN_VERSION_ghc(10,1,0)
+            TyClD _ ClassDecl{tcdLName, tcdDecls} ->
+                mkComp tcdLName CompletionItemKind_Interface (Just $ showForSnippet tcdLName) :
+                [ mkComp identifier CompletionItemKind_Function (Just $ showForSnippet typ)
+                | L _ (SigD _ (ClassOpSig _ _ ids typ)) <- tcdDecls
+                , identifier <- ids] ++
+                [ mkComp fdLName CompletionItemKind_Struct (Just $ showForSnippet fdLName)
+                | L _ (TyClD _ (FamDecl {tcdFam = FamilyDecl{fdLName}})) <- tcdDecls]
+#else
             TyClD _ ClassDecl{tcdLName, tcdSigs, tcdATs} ->
                 mkComp tcdLName CompletionItemKind_Interface (Just $ showForSnippet tcdLName) :
                 [ mkComp identifier CompletionItemKind_Function (Just $ showForSnippet typ)
@@ -440,6 +493,7 @@ localCompletionsForParsedModule uri pm@ParsedModule{pm_parsed_source = L _ HsMod
                 , identifier <- ids] ++
                 [ mkComp fdLName CompletionItemKind_Struct (Just $ showForSnippet fdLName)
                 | L _ (FamilyDecl{fdLName}) <- tcdATs]
+#endif
             TyClD _ x ->
                 let generalCompls = [mkComp identifier cl (Just $ showForSnippet $ tyClDeclLName x)
                         | identifier <- listify (\(_ :: LIdP GhcPs) -> True) x
@@ -478,7 +532,11 @@ findRecordCompl uri mn DataDecl {tcdLName, tcdDataDefn} = result
                  ]
 
         getFlds conArg = case conArg of
+#if MIN_VERSION_ghc(10,1,0)
+                             RecCon _ rec -> Just $ unLoc <$> unLoc rec
+#else
                              RecCon rec  -> Just $ unLoc <$> unLoc rec
+#endif
                              PrefixCon{} -> Just []
                              _           -> Nothing
 
@@ -806,7 +864,11 @@ mkRecordSnippetCompItem uri parent ctxStr compl importedFrom imp = r
             ExtendImport
                 { doc = uri,
                   thingParent = parent,
+#if MIN_VERSION_ghc(9,15,0)
+                  importName = showModName $ hsModuleName $ unLoc $ ideclName $ unLoc x,
+#else
                   importName = showModName $ unLoc $ ideclName $ unLoc x,
+#endif
                   importQual = getImportQual x,
                   newThing = ctxStr
                 }
@@ -822,7 +884,11 @@ mkRecordSnippetCompItem uri parent ctxStr compl importedFrom imp = r
 
 getImportQual :: LImportDecl GhcPs -> Maybe T.Text
 getImportQual (L _ imp)
+#if MIN_VERSION_ghc(9,15,0)
+    | isQualifiedImport imp = Just $ T.pack $ moduleNameString $ hsModuleName $ maybe (unLoc $ ideclName imp) unLoc (ideclAs imp)
+#else
     | isQualifiedImport imp = Just $ T.pack $ moduleNameString $ maybe (unLoc $ ideclName imp) unLoc (ideclAs imp)
+#endif
     | otherwise = Nothing
 
 --------------------------------------------------------------------------------

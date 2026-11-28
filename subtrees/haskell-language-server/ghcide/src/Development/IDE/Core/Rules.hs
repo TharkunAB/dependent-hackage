@@ -153,6 +153,11 @@ import           GHC.Unit.Module.Graph                        (mkModuleEdge)
 import           GHC.Unit.Module.ModNodeKey                   (mnkModuleName)
 import           GHC.Unit.Types                               (GenWithIsBoot (..))
 #endif
+#if MIN_VERSION_ghc(10,1,0)
+import           GHC.Linker.Types                             (LinkablePart (DotGBC))
+import           GHC.Types.UnresolvedImport                   (UnresolvedImport (..))
+import           GHC.Unit.Types                               (ModuleLookupScope (..))
+#endif
 import           HIE.Bios.Ghc.Gap                             (hostIsDynamic)
 import qualified HieDb
 import           Ide.Logger                                   (Pretty (pretty),
@@ -341,7 +346,13 @@ getLocatedImportsRule :: Recorder (WithPriority Log) -> Rules ()
 getLocatedImportsRule recorder =
     define (cmapWithPrio LogShake recorder) $ \GetLocatedImports file -> do
         ModSummaryResult{msrModSummary = ms} <- use_ GetModSummaryWithoutTimestamps file
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+        let imports =
+              [ (ui_boot ui == IsBoot, ui_level ui, ui_pkg_qual ui, L loc (ui_mod_name ui))
+              | L loc ui <- ms_textual_imps ms
+              , ui_scope ui /= LookupSystem
+              ]
+#elif MIN_VERSION_ghc(9,13,0)
         let imports = [(False, lvl, mbPkgName, modName) | (lvl, mbPkgName, modName) <- ms_textual_imps ms]
                    ++ [(True, NormalLevel, NoPkgQual, modName) | modName <- ms_srcimps ms]
 #else
@@ -676,7 +687,11 @@ mkLevelEdges :: ModSummary -> [NodeKey] -> [ModuleNodeEdge]
 mkLevelEdges ms dep_node_keys = concatMap (\nk -> map (\lvl -> mkModuleEdge lvl nk) (lookupLevels nk)) dep_node_keys
   where
     importLevelsMap = M.map nubOrd $ M.fromListWith (++)
+#if MIN_VERSION_ghc(10,1,0)
+      [(ui_mod_name ui, [ui_level ui]) | L _ ui <- ms_textual_imps ms]
+#else
       [(unLoc mn, [lvl]) | (lvl, _pkg, mn) <- ms_textual_imps ms]
+#endif
     lookupLevels nk = case nk of
       NodeKey_Module mnk ->
         M.findWithDefault [NormalLevel] (gwib_mod $ mnkModuleName mnk) importLevelsMap
@@ -1262,7 +1277,11 @@ getLinkableRule recorder =
         dotO o = DotO o ModuleObject
         keepLinkables t mod =
           [ mkLinkable t mod (DotA "dummy")
+#if MIN_VERSION_ghc(10,1,0)
+          , mkLinkable t mod (DotGBC (error "keepLinkables: bytecode forced"))
+#else
           , mkLinkable t mod (CoreBindings (error "keepLinkables: bytecode forced"))
+#endif
           ]
 #else
         mkLinkable t mod l = LM t mod [l]

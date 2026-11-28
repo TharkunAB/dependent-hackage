@@ -232,7 +232,7 @@ parseTomlVal lineNo s
             Nothing -> Left ("line " ++ show ln ++ ": expected quoted string in list, got: " ++ item)
 
     parseQuoted ('"' : rest)
-        | not (null rest) && last rest == '"' = Just (init rest)
+        | '"' : revBody <- reverse rest = Just (reverse revBody)
     parseQuoted _ = Nothing
 
     splitComma = go False ""
@@ -780,9 +780,11 @@ buildExternalSources sourcesDir cacheDir distDir alreadyBuilt = do
                                             sortOn (\f -> read (takeBaseName f) :: Int)
                                                 . filter (\f -> takeExtension f == ".cabal" && all isDigit (takeBaseName f))
                                                 <$> listDirectory revisionsDir
-                                        unless (null revFiles) $ do
-                                            cabalTarget <- findSingleCabal pkgRoot
-                                            copyFile (revisionsDir </> last revFiles) cabalTarget
+                                        case reverse revFiles of
+                                            latestRev : _ -> do
+                                                cabalTarget <- findSingleCabal pkgRoot
+                                                copyFile (revisionsDir </> latestRev) cabalTarget
+                                            [] -> pure ()
                                     pkg <-
                                         if isGithub
                                             then runCabalSdistIsolated pkgRoot distDir ts

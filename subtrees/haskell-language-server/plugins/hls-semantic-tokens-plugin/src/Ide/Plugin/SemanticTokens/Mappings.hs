@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP               #-}
 {-# LANGUAGE GADTs             #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TypeFamilies      #-}
@@ -106,6 +107,10 @@ expandTypeSyn ty
 isFunType :: Type -> Bool
 isFunType a = case expandTypeSyn a of
   ForAllTy _ t    -> isFunType t
+#if MIN_VERSION_ghc(9,15,0)
+  DepFunTy dff _ rhs -> not (isInvisibleDepFunFlag dff) || isFunType rhs
+  ExistsTy _ _ t     -> isFunType t
+#endif
   --   Development.IDE.GHC.Compat.Core.FunTy(pattern synonym), FunTyFlag which is used to distinguish
   --   (->, =>, etc..)
   FunTy flg _ rhs -> isVisibleFunArg flg || isFunType rhs
@@ -135,9 +140,17 @@ recoverFunMaskArray flattened = unflattened
     -- Unfold an 'HieType' whose sub-terms have already been unfolded
     go :: HieType Bool -> Bool
     go (HTyVarTy _name)              = False
+#if MIN_VERSION_ghc(9,15,0)
+    go (HTermVarTy _name)            = False
+    go (HTermAppTy _f _x)            = False
+    go (HDepFunTy dff _ b)           = not (isInvisibleDepFunFlag dff) || b
+    go (HForAllTy _ ((_n, _k), _af) b) = b
+    go (HExistsTy _ _ b)             = b
+#else
+    go (HForAllTy ((_n, _k), _af) b) = b
+#endif
     go (HAppTy _f _x)                = False
     go (HLitTy _lit)                 = False
-    go (HForAllTy ((_n, _k), _af) b) = b
     go (HFunTy {})                   = True
     go (HQualTy _constraint b)       = b
     go (HCastTy b)                   = b

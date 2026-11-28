@@ -47,10 +47,16 @@ repository dependent.head.hackage
   url: file+noindex:///path/to/dependent-hackage/_repo/package
 ```
 
+## Included packages
+
+- Companion libraries and plugins: `dependent-base`, `dependent-obs-eq`, `dependent-proof-search`, `dependent-liquid-haskell-plugin`.
+- Ecosystem tools (`subtrees/`): `fourmolu`, `cabal-gild`, `ghc-exactprint`, `liquidhaskell` (`liquid-fixpoint`, `liquidhaskell-boot`, `liquid-prelude`, `liquidhaskell`), and `haskell-language-server` (`hls-graph`, `hls-plugin-api`, `ghcide`, `haskell-language-server`).
+- Upstream overrides (`_sources/`): GHC 10.1 compatibility patches (`Cabal-syntax`, `hiedb`, `hie-bios`, `lsp-types`, `lens-aeson`, `process-extras`, `rest-rewrite`, `sqlite-simple`, `th-abstraction`, `crypton`, `blaze-markup`, `serialise`, `text-show`, and transitive dependencies).
+
 ## Repository layout
 
 - `manifest.toml`: Declares companion repositories (`../dependent-*` or `$DEPENDENT_CODE_DIR`) and multi-package `subtrees/*` forks.
-- `subtrees/<pkg>/`: Holds third-party ecosystem packages imported with `git subtree` (`fourmolu`, `cabal-gild`, `ghc-exactprint`, `haskell-language-server`).
+- `subtrees/<pkg>/`: Holds third-party ecosystem packages (`fourmolu`, `cabal-gild`, `ghc-exactprint`, `liquidhaskell`, `haskell-language-server`).
 - `_sources/<pkg>/<version>/meta.toml`: Stores Foliage-compatible release timestamps, upstream tarball URLs, and SHA-256 digests.
 - `_sources/<pkg>/<version>/patches/*.patch`: Holds `patch -p1` diffs applied to upstream Hackage tarballs.
 - `scripts/PublishAll.hs`: Packages normalized source tarballs and builds the TUF-signed static repository in `_repo/` with `hackage-repo-tool`.

@@ -80,6 +80,14 @@ import           Development.IDE.Types.Options
 import           GHC                                               (DeltaPos (..),
                                                                     EpAnn (..),
                                                                     LEpaComment)
+#if MIN_VERSION_ghc(9,15,0)
+import           GHC                                               (AnnsModule (am_exports),
+                                                                    EpToken (..),
+                                                                    HasLoc (getHasLoc))
+import           GHC.Tc.Errors.Types                               (DodgyExportsReason (..))
+import           GHC.Types.SrcLoc                                  (combineSrcSpans)
+import           Language.Haskell.Syntax.Module.Name               (HsModuleName)
+#endif
 import           GHC.Iface.Ext.Types                               (ContextInfo (..),
                                                                     IdentifierDetails (..))
 import qualified GHC.LanguageExtensions                            as Lang
@@ -294,11 +302,19 @@ isWantedModule :: ModuleName -> Maybe ModuleName -> GenLocated l (ImportDecl Ghc
 isWantedModule wantedModule Nothing (L _ it@ImportDecl{ ideclName
                                                       , ideclImportList = Just (Exactly, _)
                                                       }) =
+#if MIN_VERSION_ghc(9,15,0)
+    not (isQualifiedImport it) && hsModuleName (unLoc ideclName) == wantedModule
+#else
     not (isQualifiedImport it) && unLoc ideclName == wantedModule
+#endif
 isWantedModule wantedModule (Just qual) (L _ ImportDecl{ ideclAs, ideclName
                                                        , ideclImportList = Just (Exactly, _)
                                                        }) =
+#if MIN_VERSION_ghc(9,15,0)
+    hsModuleName (unLoc ideclName) == wantedModule && (wantedModule == qual || (hsModuleName . unLoc <$> ideclAs) == Just qual)
+#else
     unLoc ideclName == wantedModule && (wantedModule == qual || (unLoc <$> ideclAs) == Just qual)
+#endif
 isWantedModule _ _ _ = False
 
 
@@ -318,7 +334,11 @@ findSigOfDecl :: p ~ GhcPass p0 => (IdP p -> Bool) -> [LHsDecl p] -> Maybe (Sig 
 findSigOfDecl pred decls =
   listToMaybe
     [ sig
+#if MIN_VERSION_ghc(10,1,0)
+      | L _ (SigD _ sig@(TypeSig _ _ idsSig _)) <- decls,
+#else
       | L _ (SigD _ sig@(TypeSig _ idsSig _)) <- decls,
+#endif
         any (pred . unLoc) idsSig
     ]
 
@@ -341,7 +361,11 @@ findSigOfBind range bind =
       match <- findDeclContainingLoc (_start range) ls
       let grhs = m_grhss $ unLoc match
       msum
+#if MIN_VERSION_ghc(10,1,0)
+        [findSigOfBinds range (unLoc (grhssLocalBinds grhs)) -- where clause
+#else
         [findSigOfBinds range (grhssLocalBinds grhs) -- where clause
+#endif
         , do
           grhs <- findDeclContainingLoc (_start range) (grhssGRHSs grhs)
           case unLoc grhs of
@@ -351,7 +375,9 @@ findSigOfBind range bind =
     findSigOfExpr :: HsExpr p -> Maybe (Sig p)
     findSigOfExpr = go
       where
-#if !MIN_VERSION_ghc(9,9,0)
+#if MIN_VERSION_ghc(10,1,0)
+        go (HsLet _ binds _) = findSigOfBinds range (unLoc binds)
+#elif !MIN_VERSION_ghc(9,9,0)
         go (HsLet _ _ binds _ _) = findSigOfBinds range binds
 #else
         go (HsLet _ binds _) = findSigOfBinds range binds
@@ -359,14 +385,25 @@ findSigOfBind range bind =
         go (HsDo _ _ stmts) = do
           stmtlr <- unLoc <$> findDeclContainingLoc (_start range) (unLoc stmts)
           case stmtlr of
+#if MIN_VERSION_ghc(10,1,0)
+            LetStmt _ lhsLocalBindsLR -> findSigOfBinds range (unLoc lhsLocalBindsLR)
+#else
             LetStmt _ lhsLocalBindsLR -> findSigOfBinds range lhsLocalBindsLR
+#endif
             _                         -> Nothing
         go _ = Nothing
 
 findSigOfBinds :: p ~ GhcPass p0 => Range -> HsLocalBinds p -> Maybe (Sig p)
 findSigOfBinds range = go
   where
+#if MIN_VERSION_ghc(10,1,0)
+    go (HsValBinds _ (ValBinds _ vbs)) =
+      let binds = [b | VbBind b <- vbs]
+          lsigs = [s | VbSig s <- vbs]
+      in
+#else
     go (HsValBinds _ (ValBinds _ binds lsigs)) =
+#endif
         case unLoc <$> findDeclContainingLoc (_start range) lsigs of
           Just sig' -> Just sig'
           Nothing -> do
@@ -410,7 +447,11 @@ suggestHideShadow ps fileContents mTcM mHar fd@FileDiagnostic{fdLspDiagnostic=Di
 
 findImportDeclByModuleName :: [LImportDecl GhcPs] -> String -> Maybe (LImportDecl GhcPs)
 findImportDeclByModuleName decls modName = flip find decls $ \case
+#if MIN_VERSION_ghc(9,15,0)
+  (L _ ImportDecl {..}) -> modName == moduleNameString (hsModuleName (unLoc ideclName))
+#else
   (L _ ImportDecl {..}) -> modName == moduleNameString (unLoc ideclName)
+#endif
 
 isTheSameLine :: SrcSpan -> SrcSpan -> Bool
 isTheSameLine s1 s2
@@ -601,9 +642,16 @@ suggestRemoveRedundantExport :: ParsedModule -> FileDiagnostic -> Maybe (T.Text,
 suggestRemoveRedundantExport ParsedModule{pm_parsed_source = L _ HsModule{..}} fd@FileDiagnostic{fdLspDiagnostic=Diagnostic{_range,_message}}
     | modl <-  (tcMessageFd fd) >>= unnecessaryExportModule
   , msg <- unifySpaces _message
+#if MIN_VERSION_ghc(9,15,0)
+  , Just exports <- hsmodExports
+  , EpAnn _ annsMod _ <- hsmodAnn hsmodExt
+  , let (EpTok openLoc, EpTok closeLoc, _) = am_exports annsMod
+  , Just exportRange <- srcSpanToRange (combineSrcSpans (getHasLoc openLoc) (getHasLoc closeLoc))
+#else
   , Just export <- hsmodExports
   , Just exportRange <- getLocatedRange export
   , exports <- unLoc export
+#endif
   , Just (removeFromExport, !ranges) <- fmap (getRanges exports . notInScope) (extractNotInScopeName msg)
                          <|>  (,[_range]) <$> modl
   , subRange _range exportRange
@@ -617,13 +665,18 @@ suggestRemoveRedundantExport _ _ = Nothing
 unnecessaryExportModule :: TcRnMessage -> Maybe T.Text
 unnecessaryExportModule (TcRnDupeModuleExport (ModuleName mod))       = Just $ T.pack $ "Module " <> unpackFS mod
 unnecessaryExportModule (TcRnExportedModNotImported (ModuleName mod)) = Just $ T.pack $ "Module " <> unpackFS mod
+#if MIN_VERSION_ghc(10,1,0)
+unnecessaryExportModule (TcRnDodgyExports (DodgyExportsNullModule (ModuleName mod))) = Just $ T.pack $ "Module " <> unpackFS mod
+unnecessaryExportModule (TcRnDodgyExports (DodgyExportsEmptyParent _ _ (GRE {gre_name}))) = Just (( printOutputable $ occName gre_name) <> "(..)" )
+#else
 unnecessaryExportModule (TcRnNullExportedModule (ModuleName mod))     = Just $ T.pack $ "Module " <> unpackFS mod
-unnecessaryExportModule (TcRnMissingExportList (ModuleName mod))      = Just $ T.pack $ "Module " <> unpackFS mod
 #if MIN_VERSION_ghc(9,7,0)
 unnecessaryExportModule (TcRnDodgyExports (GRE {gre_name})) = Just (( printOutputable $ occName gre_name) <> "(..)" )
 #else
 unnecessaryExportModule (TcRnDodgyExports name) = Just (( printOutputable $ occName name) <> "(..)" )
 #endif
+#endif
+unnecessaryExportModule (TcRnMissingExportList (ModuleName mod))      = Just $ T.pack $ "Module " <> unpackFS mod
 unnecessaryExportModule _ = Nothing
 
 suggestDeleteUnusedBinding :: ParsedModule -> Maybe T.Text -> FileDiagnostic -> [(T.Text, [TextEdit])]
@@ -677,7 +730,11 @@ suggestDeleteUnusedBinding
 
       -- Second of the tuple means there is only one match
       findRelatedSigSpan1 :: String -> Sig GhcPs -> Maybe (SrcSpan, Bool)
+#if MIN_VERSION_ghc(10,1,0)
+      findRelatedSigSpan1 name (TypeSig _ _ lnames _) =
+#else
       findRelatedSigSpan1 name (TypeSig _ lnames _) =
+#endif
         let maybeIdx = findIndex (\(L _ id) -> isSameName id name) lnames
         in case maybeIdx of
             Nothing -> Nothing
@@ -721,15 +778,22 @@ suggestDeleteUnusedBinding
               where
                 letBinds :: HsExpr GhcPs -> DL.DList (HsLocalBinds GhcPs)
                 letBinds = \case
-#if !MIN_VERSION_ghc(9,9,0)
+#if MIN_VERSION_ghc(10,1,0)
+                    HsLet _ lb _ -> pure (unLoc lb)
+#elif !MIN_VERSION_ghc(9,9,0)
                     HsLet _ _ lb _ _ -> pure lb
 #else
                     HsLet _ lb _ -> pure lb
 #endif
                     _            -> mempty
 
+#if MIN_VERSION_ghc(10,1,0)
+        flip concatMap (unLoc grhssLocalBinds : DL.toList (findLetBinds grhssGRHSs)) $ \case
+                (HsValBinds _ (ValBinds _ vbs)) -> go [b | VbBind b <- vbs] [s | VbSig s <- vbs]
+#else
         flip concatMap (grhssLocalBinds : DL.toList (findLetBinds grhssGRHSs)) $ \case
                 (HsValBinds _ (ValBinds _ bag lsigs)) -> go bag lsigs
+#endif
                 _                                     -> []
 
       findRelatedSpanForHsBind
@@ -1100,7 +1164,11 @@ suggestImportDisambiguation df (Just txt) ps fileContents diag@Diagnostic {..}
             Map.fromListWith (<>) $
                 map
                     ( \i@(L _ idecl) ->
+#if MIN_VERSION_ghc(9,15,0)
+                        ( T.pack $ moduleNameString $ hsModuleName $ unLoc $ ideclName idecl
+#else
                         ( T.pack $ moduleNameString $ unLoc $ ideclName idecl
+#endif
                         , DL.singleton i
                         )
                     )
@@ -1140,7 +1208,11 @@ suggestImportDisambiguation df (Just txt) ps fileContents diag@Diagnostic {..}
                 {- HLINT ignore suggestImportDisambiguation "Use nubOrd" -}
                 -- TODO: The use of nub here is slow and maybe wrong for UnhelpfulLocation
                 -- nubOrd can't be used since SrcSpan is intentionally no Ord
+#if MIN_VERSION_ghc(9,15,0)
+                , L _ (hsModuleName -> qual) <- nub $ mapMaybe (ideclAs . unLoc)
+#else
                 , L _ qual <- nub $ mapMaybe (ideclAs . unLoc)
+#endif
                     $ NE.toList imps
                 ]
                 ++ [ToQualified notation modName
@@ -1173,7 +1245,11 @@ occursUnqualified symbol ImportDecl{..}
     | isNothing ideclAs = Just False /=
             -- I don't find this particularly comprehensible,
             -- but HLint suggested me to do so...
+#if MIN_VERSION_ghc(9,15,0)
+        (ideclImportList <&> \(isHiding, ents) ->
+#else
         (ideclImportList <&> \(isHiding, L _ ents) ->
+#endif
             let occurs = any ((symbol `symbolOccursIn`) . unLoc) ents
             in (isHiding == EverythingBut) && not occurs || (isHiding == Exactly) && occurs
         )
@@ -1185,7 +1261,11 @@ symbolOccursIn symb = any ((== symb). printOutputable) . ieNames
 targetModuleName :: ModuleTarget -> ModuleName
 targetModuleName ImplicitPrelude{} = mkModuleName "Prelude"
 targetModuleName (ExistingImp (L _ ImportDecl{..} :| _)) =
+#if MIN_VERSION_ghc(9,15,0)
+    hsModuleName (unLoc ideclName)
+#else
     unLoc ideclName
+#endif
 
 disambiguateSymbol ::
     ParsedSource ->
@@ -1346,7 +1426,11 @@ suggestImplicitParameter ::
 suggestImplicitParameter (L _ HsModule {hsmodDecls}) diag
   | Just [implicitT] <- matchRegexUnifySpaces (diag ^. L.message) "Unbound implicit parameter \\(([^:]+::.+)\\) arising",
     Just (L _ (ValD _ FunBind {fun_id = L _ funId})) <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls,
+#if MIN_VERSION_ghc(10,1,0)
+    Just (TypeSig _ _ _ HsWC {hswc_body = (unLoc -> HsSig {sig_body = hsib_body})})
+#else
     Just (TypeSig _ _ HsWC {hswc_body = (unLoc -> HsSig {sig_body = hsib_body})})
+#endif
       <- findSigOfDecl (== funId) hsmodDecls
     =
       [( "Add " <> implicitT <> " to the context of " <> T.pack (printRdrName funId)
@@ -1362,7 +1446,11 @@ suggestFunctionConstraint (L _ HsModule {hsmodDecls}) diag missingConstraint
   -- The error range is inside the function body, so the enclosing binding names
   -- the signature whose context gains the constraint.
   | Just (L _ (ValD _ FunBind {fun_id = L _ funId})) <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls
+#if MIN_VERSION_ghc(10,1,0)
+  , Just (TypeSig _ _ _ HsWC{hswc_body = (unLoc -> HsSig {sig_body})}) <- findSigOfDecl (== funId) hsmodDecls
+#else
   , Just (TypeSig _ _ HsWC{hswc_body = (unLoc -> HsSig {sig_body})}) <- findSigOfDecl (== funId) hsmodDecls
+#endif
   , let typeSignatureName = T.pack (printRdrName funId)
   , title <- actionTitle missingConstraint typeSignatureName
   = [(title, appendConstraint (T.unpack missingConstraint) sig_body)]
@@ -1389,7 +1477,11 @@ removeRedundantConstraints df (makeDeltaAst -> L _ HsModule {hsmodDecls}) Diagno
   -- Account for both "Redundant constraint" and "Redundant constraints".
   | "Redundant constraint" `T.isInfixOf` _message
   , Just typeSignatureName <- findTypeSignatureName _message
+#if MIN_VERSION_ghc(10,1,0)
+  , Just (TypeSig _ _ _ HsWC{hswc_body = (unLoc -> HsSig {sig_body = sig})})
+#else
   , Just (TypeSig _ _ HsWC{hswc_body = (unLoc -> HsSig {sig_body = sig})})
+#endif
     <- fmap(traceAst "redundantConstraint") $ findSigOfDeclRanged _range hsmodDecls
   , Just redundantConstraintList <- findRedundantConstraints _message
   , rewrite <- removeConstraint (toRemove df redundantConstraintList) sig
@@ -1491,7 +1583,11 @@ suggestNewImport df packageExportsMap ps fileContents Diagnostic{..}
       extractDoesNotExportModuleName msg
         >>= (findImportDeclByModuleName hsmodImports . T.unpack)
         >>= ideclAs . unLoc
+#if MIN_VERSION_ghc(9,15,0)
+        <&> T.pack . moduleNameString . hsModuleName . unLoc
+#else
         <&> T.pack . moduleNameString . unLoc
+#endif
   , Just (range, indent) <- newImportInsertRange ps fileContents
   , extendImportSuggestions <- matchRegexUnifySpaces msg
 #if MIN_VERSION_ghc(9,7,0)
@@ -1623,7 +1719,11 @@ findPositionNoImports ps fileContents =
 
 -- | find line number right after module ... where
 findPositionAfterModuleName :: ParsedSource
+#if MIN_VERSION_ghc(9,15,0)
+                            -> LocatedA HsModuleName
+#else
                             -> LocatedA ModuleName
+#endif
                             -> Maybe Int
 findPositionAfterModuleName ps _hsmodName' = do
     -- Note that 'where' keyword and comments are not part of the AST. They belongs to
@@ -1959,7 +2059,11 @@ textInRange (Range (Position (fromIntegral -> startRow) (fromIntegral -> startCo
 -- | Returns the ranges for a binding in an import declaration
 rangesForBindingImport ::  OutputableBndrId p => ImportDecl (GhcPass p) -> String -> [Range]
 rangesForBindingImport ImportDecl{
+#if MIN_VERSION_ghc(9,15,0)
+  ideclImportList = Just (Exactly, lies)
+#else
   ideclImportList = Just (Exactly, L _ lies)
+#endif
   } b =
     concatMap (mapMaybe srcSpanToRange . rangesForBinding' b') lies
   where
@@ -2011,7 +2115,9 @@ rangesForBinding' b (L (locA -> l) (IEVar _ nm))
 rangesForBinding' b (L (locA -> l) x@IEVar{})
   | T.unpack (printOutputable x) == b = [l]
 rangesForBinding' b (L (locA -> l) x@IEThingAbs{}) | T.unpack (printOutputable x) == b = [l]
-#if MIN_VERSION_ghc(9,9,0)
+#if MIN_VERSION_ghc(9,15,0)
+rangesForBinding' b (L (locA -> l) (IEThingAll _ _ x _))
+#elif MIN_VERSION_ghc(9,9,0)
 rangesForBinding' b (L (locA -> l) (IEThingAll _ x _))
 #else
 rangesForBinding' b (L (locA -> l) (IEThingAll _ x))

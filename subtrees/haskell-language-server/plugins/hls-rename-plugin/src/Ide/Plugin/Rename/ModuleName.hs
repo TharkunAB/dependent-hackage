@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP               #-}
 {-# LANGUAGE DataKinds         #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms   #-}
@@ -48,6 +49,9 @@ import           Development.IDE.Core.FileStore       (getFileContents)
 import           Development.IDE.Core.PluginUtils
 import           Development.IDE.Core.PositionMapping (toCurrentRange)
 import           Development.IDE.GHC.Compat           (GenLocated (L),
+#if MIN_VERSION_ghc(9,15,0)
+                                                       hsModuleName,
+#endif
                                                        hsc_dflags, hsmodName,
                                                        importPaths, locA,
                                                        moduleNameString,
@@ -171,7 +175,11 @@ codeModuleName state nfp = runMaybeT $ do
   (pm, mp) <- MaybeT . runAction "ModuleName.GetParsedModule" state $ useWithStale GetParsedModule nfp
   L (locA -> (RealSrcSpan l _)) m <- MaybeT . pure . hsmodName . unLoc $ pm_parsed_source pm
   range <- MaybeT . pure $ toCurrentRange mp (realSrcSpanToRange l)
+#if MIN_VERSION_ghc(9,15,0)
+  pure (range, T.pack $ moduleNameString $ hsModuleName m)
+#else
   pure (range, T.pack $ moduleNameString m)
+#endif
 
 data Log =
     CorrectNames [T.Text]

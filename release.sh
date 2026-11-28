@@ -68,6 +68,8 @@ upload_one() {
   fi
 }
 
+purge_urls=()
+
 # 1. Upload package tarballs first. Skip unchanged tarballs unless --force is set.
 while IFS= read -r -d '' f; do
   rel="${f#"${REPO_DIR}/"}"
@@ -81,30 +83,38 @@ while IFS= read -r -d '' f; do
     fi
   fi
   upload_one "$rel" "application/gzip"
+  purge_urls+=("$public_url")
 done < <(find "${REPO_DIR}/package" -type f -name '*.tar.gz' -print0 | sort -z)
 
 # 2. Upload the Cabal package index before TUF metadata.
 upload_one "01-index.tar.gz" "application/gzip"
+purge_urls+=("${CDN_BASE%/}/${KEY_PREFIX}/01-index.tar.gz")
 
 # 3. Upload TUF metadata last, with timestamp.json strictly last.
-mutable_urls=("${CDN_BASE%/}/${KEY_PREFIX}/01-index.tar.gz")
 for meta in mirrors.json root.json snapshot.json timestamp.json; do
   if [[ -f "${REPO_DIR}/${meta}" ]]; then
     upload_one "$meta" "application/json"
-    mutable_urls+=("${CDN_BASE%/}/${KEY_PREFIX}/${meta}")
+    purge_urls+=("${CDN_BASE%/}/${KEY_PREFIX}/${meta}")
   fi
 done
 
-# 4. Purge Cloudflare edge cache for mutable index and TUF metadata URLs, then verify HTTP 200.
-json_files=$(printf '"%s",' "${mutable_urls[@]}")
-json_files="[${json_files%,}]"
-purge_body="{\"files\":${json_files}}"
+# 4. Purge Cloudflare edge cache (up to 25 URLs per call), then verify HTTP 200.
+batch_size=25
+total_urls=${#purge_urls[@]}
+for ((i = 0; i < total_urls; i += batch_size)); do
+  chunk=("${purge_urls[@]:i:batch_size}")
+  json_files=$(printf '"%s",' "${chunk[@]}")
+  json_files="[${json_files%,}]"
+  purge_body="{\"files\":${json_files}}"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] $CF_BIN cache purge --zone \"$CF_ZONE\" --force --body '$purge_body'"
+  else
+    echo "Purging Cloudflare cache on zone ${CF_ZONE} (${#chunk[@]} URLs)..."
+    "$CF_BIN" -q cache purge --zone "$CF_ZONE" --force --body "$purge_body" >/dev/null
+  fi
+done
 
-if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "[dry-run] $CF_BIN cache purge --zone \"$CF_ZONE\" --force --body '$purge_body'"
-else
-  echo "Purging Cloudflare cache on zone ${CF_ZONE} for mutable repository metadata..."
-  "$CF_BIN" -q cache purge --zone "$CF_ZONE" --force --body "$purge_body" >/dev/null
+if [[ "$DRY_RUN" -eq 0 ]]; then
   echo "Verifying HTTPS reachability at ${CDN_BASE%/}/${KEY_PREFIX}/..."
   for check_rel in root.json timestamp.json 01-index.tar.gz; do
     check_url="${CDN_BASE%/}/${KEY_PREFIX}/${check_rel}"

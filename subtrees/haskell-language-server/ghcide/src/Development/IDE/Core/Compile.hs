@@ -57,6 +57,7 @@ import           Data.Aeson                                   (toJSON)
 import           Data.Bifunctor                               (first, second)
 import           Data.Binary
 import qualified Data.ByteString                              as BS
+import qualified Data.ByteString.Short                        as SBS
 import           Data.Coerce
 import qualified Data.DList                                   as DL
 import           Data.Functor
@@ -101,6 +102,18 @@ import           GHC                                          (ForeignHValue,
                                                                parsedSource)
 import qualified GHC.LanguageExtensions                       as LangExt
 import           GHC.Serialized
+#if MIN_VERSION_ghc(10,1,0)
+import qualified GHC.ByteCode.Serialize                       as ByteCode
+import           GHC.Core.FVs                                 (orphNamesOfExprs)
+import           GHC.Driver.Errors.Types                      (GhcMessage (GhcDsMessage, GhcTcRnMessage))
+import           GHC.Driver.Main                              (hscCompileCoreExpr',
+                                                               ioMsgMaybe)
+import           GHC.HsToCore                                 (deSugar)
+import           GHC.Tc.Utils.Monad                           (withTcMPlugins)
+import           GHC.Types.HpcInfo                            (emptyHpcInfo)
+import           GHC.Types.UnresolvedImport                   (rnUnresolvedImportPkgQual)
+import           GHC.Unit.Finder                              (knownHomeModulesOfSummaries)
+#endif
 import           HieDb                                        hiding (withHieDb)
 import qualified Language.LSP.Protocol.Message                as LSP
 import           Language.LSP.Protocol.Types                  (DiagnosticTag (..))
@@ -271,6 +284,31 @@ captureSplicesAndDeps TypecheckHelpers{..} env k = do
     -- names in the compiled bytecode, recording the modules that those names
     -- come from in the IORef,, as these are the modules on whose implementation
     -- we depend.
+#if MIN_VERSION_ghc(10,1,0)
+    compile_bco_hook :: IORef (ModuleEnv BS.ByteString) -> HscEnv -> SrcSpan -> CoreExpr
+                     -> IO (ForeignHValue, [LinkableUsage], PkgsLoaded)
+    compile_bco_hook var hsc_env srcspan ds_expr = do
+      let home_unit_ids = map fst (unitEnv_assocs $ hsc_HUG hsc_env)
+          needed_mods = mkUniqSet
+            [ mod
+            | n <- nameSetElemsStable (orphNamesOfExprs [ds_expr])
+            , not (isWiredInName n)
+            , Just mod <- [nameModule_maybe n]
+            , moduleUnitId mod `elem` home_unit_ids
+            ]
+          mods_transitive = getTransitiveMods hsc_env needed_mods
+          mods_transitive_list = mapMaybe nodeKeyToInstalledModule $ Set.toList mods_transitive
+      moduleLocs <- getModuleGraph
+      lbs <- getLinkables
+        [ file
+        | installedMod <- mods_transitive_list
+        , let file = fromJust $ lookupModuleFile (installedMod { moduleUnit = RealUnit (Definite $ moduleUnit installedMod) }) moduleLocs
+        ]
+      hsc_env' <- loadModulesHome (map linkableHomeMod lbs) hsc_env
+      res <- hscCompileCoreExpr' hsc_env' srcspan ds_expr
+      modifyIORef' var (flip extendModuleEnvList [(mi_module $ hm_iface hm, linkableHash lb) | lb <- lbs, let hm = linkableHomeMod lb])
+      pure res
+#else
     compile_bco_hook :: IORef (ModuleEnv BS.ByteString) -> HscEnv -> SrcSpan -> CoreExpr
                      -> IO (ForeignHValue, [Linkable], PkgsLoaded)
     compile_bco_hook var hsc_env srcspan ds_expr
@@ -369,6 +407,7 @@ captureSplicesAndDeps TypecheckHelpers{..} env k = do
 
            ; modifyIORef' var (flip extendModuleEnvList [(mi_module $ hm_iface hm, linkableHash lb) | lb <- lbs, let hm = linkableHomeMod lb])
            ; pure hval }
+#endif
 
     -- TODO: support backpack
     nodeKeyToInstalledModule :: NodeKey -> Maybe InstalledModule
@@ -438,7 +477,11 @@ tcRnModule hsc_env tc_helpers pmod = do
 
   (((tc_gbl_env', mrn_info), warning_messages), splices, mod_env)
       <- captureSplicesAndDeps tc_helpers hsc_env_tmp $ \hscEnvTmp ->
+#if MIN_VERSION_ghc(10,1,0)
+             do  hscTypecheckRenameWithDiagnostics hscEnvTmp ms StartAndStopTcMPlugins $
+#else
              do  hscTypecheckRenameWithDiagnostics hscEnvTmp ms $
+#endif
                           HsParsedModule { hpm_module = parsedSource pmod
                                          , hpm_src_files = pm_extra_src_files pmod
                                          }
@@ -447,7 +490,11 @@ tcRnModule hsc_env tc_helpers pmod = do
         Nothing -> error "no renamed info tcRnModule"
 
       -- Serialize mod_env so we can read it from the interface
+#if MIN_VERSION_ghc(10,1,0)
+      mod_env_anns = map (\(mod, hash) -> Annotation (ModuleTarget mod) $ toSerialized SBS.toShort hash)
+#else
       mod_env_anns = map (\(mod, hash) -> Annotation (ModuleTarget mod) $ toSerialized BS.unpack hash)
+#endif
                          (moduleEnvToList mod_env)
       tc_gbl_env = tc_gbl_env' { tcg_ann_env = extendAnnEnvList (tcg_ann_env tc_gbl_env') mod_env_anns }
   pure (TcModuleResult pmod rn_info tc_gbl_env splices False mod_env warning_messages)
@@ -522,8 +569,12 @@ mkHiFileResultCompile se session' tcm simplified_guts = catchErrs $ do
   (details, guts) <- do
         -- write core file
         -- give variables unique OccNames
+#if MIN_VERSION_ghc(10,1,0)
+        (guts, details) <- hscTidy session simplified_guts
+#else
         tidy_opts <- initTidyOpts session
         (guts, details) <- tidyProgram tidy_opts simplified_guts
+#endif
         pure (details, guts)
 
 #if MIN_VERSION_ghc(9,13,0)
@@ -695,7 +746,21 @@ compileModule (RunSimplifier simplify) session ms tcg =
       -- the correct place to fix this is when the ModSummary is created.
       (desugar, msgs) <- do
          runHsc' session' $ do
+#if MIN_VERSION_ghc(10,1,0)
+           let mod_loc = ms_location (ms { ms_hspp_opts = hsc_dflags session' })
+               dummy_span = realSrcLocSpan $ mkRealSrcLoc (Util.fsLit "<desugar>") 1 1
+           desugar <- ioMsgMaybe $ do
+             (tc_msgs, mb_ds) <- initTcWithGbl session' tcg dummy_span $
+               withTcMPlugins session' $
+                 liftIO (deSugar session' mod_loc tcg)
+             pure $ case mb_ds of
+               Just (ds_msgs, mb_guts) ->
+                 (unionMessages (GhcTcRnMessage <$> tc_msgs) (GhcDsMessage <$> ds_msgs), mb_guts)
+               Nothing ->
+                 (GhcTcRnMessage <$> tc_msgs, Nothing)
+#else
            desugar <- hscDesugar' (ms_location (ms { ms_hspp_opts = hsc_dflags session' })) tcg
+#endif
            if simplify
              then do
                plugins <- liftIO $ readIORef (tcg_th_coreplugins tcg)
@@ -760,7 +825,7 @@ generateByteCode (LinkableFingerprint linkable_fp) hscEnv summary guts = do
           catchSrcErrors (hsc_dflags hscEnv) "bytecode" $ do
 
 #if MIN_VERSION_ghc(9,11,0)
-              (warnings, (_, bytecode)) <-
+              (warnings, (mStub, bytecode)) <-
                 withWarnings "bytecode" $ \_tweak -> do
                       let session = _tweak (hscSetFlags (ms_hspp_opts summary) hscEnv)
                           -- TODO: maybe settings ms_hspp_opts is unnecessary?
@@ -777,7 +842,10 @@ generateByteCode (LinkableFingerprint linkable_fp) hscEnv summary guts = do
                                 (ms_location summary')
 #endif
 
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(10,1,0)
+              mbc <- ByteCode.mkModuleByteCode (ms_mod summary) bytecode (maybeToList mStub)
+              let linkable = Linkable linkable_fp (ms_mod summary) (pure $ DotGBC mbc)
+#elif MIN_VERSION_ghc(9,11,0)
               let linkable = Linkable linkable_fp (ms_mod summary) (pure $ BCOs bytecode)
 #else
               let linkable = LM linkable_fp (ms_mod summary) [BCOs bytecode sptEntries]
@@ -1089,7 +1157,13 @@ mergeEnvs :: HscEnv
           -> [HscEnv]
           -> IO HscEnv
 mergeEnvs env mg dep_info ms extraMods envs = do
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+      let _ = dep_info
+      newHug <- sequence $ foldl' mergeHUG (pure <$> hsc_HUG env) (map (fmap pure . hsc_HUG) envs)
+      let known = knownHomeModulesOfSummaries (ms : mgModSummaries mg) <> knownHomeModules (hsc_FC env)
+          hsc_env' = setModuleGraph known mg (hscUpdateHUG (const newHug) env)
+      loadModulesHome extraMods hsc_env'
+#elif MIN_VERSION_ghc(9,13,0)
       newHug <- sequence $ foldl' mergeHUG (pure <$> hsc_HUG env) (map (fmap pure . hsc_HUG) envs)
       let hsc_env' = setModuleGraph mg $ (hscUpdateHUG (const newHug) env){
                 hsc_FC = (hsc_FC env)
@@ -1227,32 +1301,46 @@ getModSummaryFromImports env fp mContents = do
     (_warns, L main_loc hsmod) <- parseHeader dflags fp contents
 
     -- Copied from `HeaderInfo.getImports`, but we also need to keep the parsed imports
+#if MIN_VERSION_ghc(9,15,0)
+    let mb_mod = fmap hsModuleName <$> hsmodName hsmod
+        ideclModName = fmap hsModuleName . ideclName
+#else
     let mb_mod = hsmodName hsmod
+        ideclModName = ideclName
+#endif
         imps = hsmodImports hsmod
 
         mod = fmap unLoc mb_mod `Util.orElse` mAIN_NAME
 
-        (src_idecls, ord_idecls) = partition ((== IsBoot) . ideclSource.unLoc) imps
-
-        -- GHC.Prim doesn't exist physically, so don't go looking for it.
-        (ordinary_imps, ghc_prim_imports)
-          = partition ((/= moduleName gHC_PRIM) . unLoc
-                      . ideclName . unLoc)
-                      ord_idecls
-
+#if MIN_VERSION_ghc(9,15,0)
+        implicit_imports = mkImplicitImports dflags mod imps
+#else
         implicit_prelude = xopt LangExt.ImplicitPrelude dflags
         implicit_imports = mkPrelImports mod main_loc
                                          implicit_prelude imps
-
-
-        convImport (L _ i) = (
-                               (ideclPkgQual i)
-                             , reLoc $ ideclName i)
+#endif
 
         msrImports = implicit_imports ++ imps
 
         unitEnv = hsc_unit_env ppEnv
         rn_pkg_qual = renameRawPkgQual unitEnv
+#if MIN_VERSION_ghc(10,1,0)
+        srcImports = ()
+        non_prim_imps = filter ((/= moduleName gHC_PRIM) . unLoc . ideclModName . unLoc) (implicit_imports ++ imps)
+        textualImports = map (fmap (rnUnresolvedImportPkgQual rn_pkg_qual) . Compat.mkUnresolvedImport . unLoc) non_prim_imps
+#else
+        (src_idecls, ord_idecls) = partition ((== IsBoot) . ideclSource.unLoc) imps
+
+        -- GHC.Prim doesn't exist physically, so don't go looking for it.
+        (ordinary_imps, ghc_prim_imports)
+          = partition ((/= moduleName gHC_PRIM) . unLoc
+                      . ideclModName . unLoc)
+                      ord_idecls
+
+        convImport (L _ i) = (
+                               (ideclPkgQual i)
+                             , reLoc $ ideclModName i)
+
         rn_imps = fmap (\(pk, lmn@(L _ mn)) -> (rn_pkg_qual mn pk, lmn))
 #if MIN_VERSION_ghc(9,13,0)
         -- In GHC 9.13+, ms_srcimps is just [Located ModuleName] and ms_textual_imps includes ImportLevel
@@ -1261,7 +1349,7 @@ getModSummaryFromImports env fp mContents = do
         -- Extract import level along with pkg qualifier and module name
         convImportWithLevel (L _ i) = (convImportLevel (ideclLevelSpec i)
                                       , ideclPkgQual i
-                                      , reLoc $ ideclName i)
+                                      , reLoc $ ideclModName i)
 
         -- Rename package qualifiers while preserving import levels
         rn_imps_with_level = fmap (\(lvl, pk, lmn@(L _ mn)) -> (lvl, rn_pkg_qual mn pk, lmn))
@@ -1273,8 +1361,9 @@ getModSummaryFromImports env fp mContents = do
 #else
         srcImports = rn_imps $ map convImport src_idecls
         textualImports = rn_imps $ map convImport (implicit_imports ++ ordinary_imps)
-#endif
         ghc_prim_import = not (null ghc_prim_imports)
+#endif
+#endif
 
 
     -- Force bits that might keep the string buffer and DynFlags alive unnecessarily
@@ -1293,6 +1382,10 @@ getModSummaryFromImports env fp mContents = do
         msrModSummary =
             ModSummary
                 { ms_mod          = modl
+#if MIN_VERSION_ghc(10,1,0)
+                , ms_mod_name_loc = maybe main_loc Compat.getLoc mb_mod
+                , ms_bytecode_date = Nothing
+#endif
                 , ms_hie_date     = Nothing
                 , ms_dyn_obj_date = Nothing
 #if !MIN_VERSION_ghc(9,13,0)
@@ -1309,7 +1402,9 @@ getModSummaryFromImports env fp mContents = do
                 , ms_location     = withBootSuffix sourceType modLoc
                 , ms_obj_date     = Nothing
                 , ms_parsed_mod   = Nothing
+#if !MIN_VERSION_ghc(10,1,0)
                 , ms_srcimps      = srcImports
+#endif
                 , ms_textual_imps = textualImports
                 }
 
@@ -1324,7 +1419,11 @@ getModSummaryFromImports env fp mContents = do
                   put $ Util.uniq $ moduleNameFS $ moduleName ms_mod
 
                   forM_ msrImports $ \(L _ decl) -> do
+#if MIN_VERSION_ghc(9,15,0)
+                      let modName = hsModuleName $ unLoc $ ideclName decl
+#else
                       let modName = unLoc $ ideclName decl
+#endif
                           pkgQual = renameRawPkgQual unitEnv modName (ideclPkgQual decl)
 
                       put $ Util.uniq $ moduleNameFS modName
@@ -1335,7 +1434,11 @@ getModSummaryFromImports env fp mContents = do
                           G.ThisPkg uid  -> put $ getKey $ getUnique uid
                           G.OtherPkg uid -> put $ getKey $ getUnique uid
 
+#if MIN_VERSION_ghc(9,15,0)
+                      put $ Util.uniq . moduleNameFS . hsModuleName . unLoc <$> ideclAs decl
+#else
                       put $ Util.uniq . moduleNameFS . unLoc <$> ideclAs decl
+#endif
 
             pure $! Util.fingerprintFingerprints $
                     [ Util.fingerprintString fp
@@ -1344,13 +1447,13 @@ getModSummaryFromImports env fp mContents = do
                     ] ++ map Util.fingerprintString opts
 
         modLocationFingerprint :: ModLocation -> Util.Fingerprint
-        modLocationFingerprint ModLocation{..} = Util.fingerprintFingerprints $
-            Util.fingerprintString <$> [ fromMaybe "" ml_hs_file
-                                         , ml_hi_file
-                                         , ml_dyn_hi_file
-                                         , ml_obj_file
-                                         , ml_dyn_obj_file
-                                         , ml_hie_file]
+        modLocationFingerprint loc = Util.fingerprintFingerprints $
+            Util.fingerprintString <$> [ fromMaybe "" (ml_hs_file loc)
+                                         , ml_hi_file loc
+                                         , G.ml_dyn_hi_file loc
+                                         , ml_obj_file loc
+                                         , G.ml_dyn_obj_file loc
+                                         , ml_hie_file loc]
 
 -- | Parse only the module header
 parseHeader
@@ -1644,7 +1747,11 @@ parseRuntimeDeps :: [ModIfaceAnnotation] -> ModuleEnv BS.ByteString
 parseRuntimeDeps anns = mkModuleEnv $ mapMaybe go anns
   where
     go (Annotation (ModuleTarget mod) payload)
+#if MIN_VERSION_ghc(10,1,0)
+      | Just bs <- fromSerialized SBS.fromShort payload
+#else
       | Just bs <- fromSerialized BS.pack payload
+#endif
       = Just (mod, bs)
     go _ = Nothing
 
@@ -1717,6 +1824,9 @@ coreFileToCgGuts session iface details core_file = do
                 (emptyHpcInfo False)
 #endif
                 Nothing []
+#if MIN_VERSION_ghc(10,1,0)
+                emptyHpcInfo
+#endif
 
 coreFileToLinkable :: LinkableType -> HscEnv -> ModSummary -> ModIface -> ModDetails -> CoreFile -> LinkableFingerprint -> IO ([FileDiagnostic], Maybe HomeModInfo)
 coreFileToLinkable linkableType session ms iface details core_file t = do
@@ -1741,7 +1851,11 @@ getModuleDocs env mpm mm = case (mpm, mm) of
     currentModuleDocs :: ParsedModule -> IO (Maybe (HsDoc GhcRn))
     currentModuleDocs pm = pure $ do
       WithHsDocIdentifiers doc _ <- unLoc <$> hsmodHaddockModHeader (hsmodExt (unLoc (pm_parsed_source pm)))
+#if MIN_VERSION_ghc(10,1,0)
+      pure $ WithHsDocIdentifiers (GHC.rnHsDocString doc) []
+#else
       pure $ WithHsDocIdentifiers doc []
+#endif
 
     interfaceDocs :: Module -> IO (Maybe (HsDoc GhcRn))
     interfaceDocs m =
@@ -1816,7 +1930,9 @@ pathToModuleName = mkModuleName . map rep
 -- error out when we don't find it
 setNonHomeFCHook :: HscEnv -> HscEnv
 setNonHomeFCHook hsc_env =
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+  hsc_env
+#elif MIN_VERSION_ghc(9,13,0)
   hsc_env { hsc_FC = (hsc_FC hsc_env)
                         { lookupFinderCache = \im ->
                             if moduleUnit im `elem` hsc_all_home_unit_ids hsc_env

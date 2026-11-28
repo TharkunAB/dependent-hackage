@@ -1,0 +1,74 @@
+diff -ruN a/hie-bios.cabal b/hie-bios.cabal
+--- a/hie-bios.cabal	2001-09-09 03:46:40.000000000 +0200
++++ b/hie-bios.cabal	2026-11-28 01:36:35.214565702 +0100
+@@ -207,9 +207,9 @@
+     file-embed >=0.0.11 && <1,
+     filelock >=0.1.1 && <0.2,
+     filepath >=1.4.1 && <1.6,
+-    ghc >=9.2.1 && <10.2,
++    ghc >=9.2.1 && <10.3,
+     prettyprinter ^>=1.6 || ^>=1.7.0,
+-    template-haskell >=2.18 && <2.25,
++    template-haskell >=2.18 && <2.26,
+     temporary >=1.2 && <1.4,
+     text >=1.2.3 && <2.2,
+     time >=1.8.0 && <1.17,
+diff -ruN a/src/HIE/Bios/Ghc/Gap.hs b/src/HIE/Bios/Ghc/Gap.hs
+--- a/src/HIE/Bios/Ghc/Gap.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/HIE/Bios/Ghc/Gap.hs	2026-11-28 01:36:35.214882623 +0100
+@@ -1,4 +1,4 @@
+-{-# LANGUAGE FlexibleInstances, CPP, PatternSynonyms #-}
++{-# LANGUAGE FlexibleInstances, CPP, PatternSynonyms, ViewPatterns, LambdaCase #-}
+ {-# LANGUAGE NondecreasingIndentation #-}
+ {-# LANGUAGE TupleSections #-}
+ -- | All the CPP for GHC version compability should live in this module.
+@@ -153,8 +153,13 @@
+ 
+ ----------------------------------------------------------------
+ 
++#if MIN_VERSION_ghc(10, 1, 0)
++pattern RealSrcSpan :: G.RealSrcSpan -> G.SrcSpan
++pattern RealSrcSpan t <- ((\case G.RealSrcSpan r _ -> Just r; G.GeneratedSrcSpan (G.OrigSpan r) -> Just r; _ -> Nothing) -> Just t)
++#else
+ pattern RealSrcSpan :: G.RealSrcSpan -> G.SrcSpan
+ pattern RealSrcSpan t <- G.RealSrcSpan t _
++#endif
+ 
+ ----------------------------------------------------------------
+ 
+@@ -291,9 +296,13 @@
+        dflags1 = dflags0 { targetWays_ = Platform.addWay w (targetWays_ dflags0) }
+        dflags2 = foldr setGeneralFlag' dflags1
+                        (Platform.wayGeneralFlags platform w)
++#if MIN_VERSION_ghc(10, 1, 0)
++   in dflags2
++#else
+        dflags3 = foldr unSetGeneralFlag' dflags2
+                        (Platform.wayUnsetGeneralFlags platform w)
+    in dflags3
++#endif
+ 
+ parseDynamicFlags :: MonadIO m
+     => Logger
+diff -ruN a/src/HIE/Bios/Ghc/Logger.hs b/src/HIE/Bios/Ghc/Logger.hs
+--- a/src/HIE/Bios/Ghc/Logger.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/HIE/Bios/Ghc/Logger.hs	2026-11-28 01:36:35.233469501 +0100
+@@ -1,4 +1,7 @@
+ {-# LANGUAGE BangPatterns, CPP, TypeApplications #-}
++#if MIN_VERSION_ghc(10, 1, 0)
++{-# OPTIONS_GHC -Wno-x-internalDebugPprMsgEnvelope #-}
++#endif
+ 
+ module HIE.Bios.Ghc.Logger (
+     withLogger
+@@ -96,7 +99,9 @@
+ ppErrMsg dflag style err = ppMsg spn SevError dflag style msg -- ++ ext
+    where
+      spn = errMsgSpan err
+-#if __GLASGOW_HASKELL__ >= 905
++#if MIN_VERSION_ghc(10, 1, 0)
++     msg = internalDebugPprMsgEnvelope err
++#elif __GLASGOW_HASKELL__ >= 905
+      msg = pprLocMsgEnvelope (defaultDiagnosticOpts @GhcMessage) err
+ #else
+      msg = pprLocMsgEnvelope err

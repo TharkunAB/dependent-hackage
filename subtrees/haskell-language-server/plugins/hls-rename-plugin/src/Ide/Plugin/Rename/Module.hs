@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP               #-}
 {-# LANGUAGE DataKinds         #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms   #-}
@@ -113,7 +114,11 @@ getRangesForModuleImports state moduleName nfp = runMaybeT $ do
     allImports = hsmodImports . unLoc $ GHC.pm_parsed_source pm
     modNameImports =
       Maybe.mapMaybe
+#if MIN_VERSION_ghc(9,15,0)
+        (\imp -> GHC.getLoc (ideclName $ GHC.unLoc imp) <$ guard ((== (mkModuleName $ T.unpack moduleName)) . GHC.hsModuleName . GHC.unLoc . ideclName $ GHC.unLoc imp))
+#else
         (\imp -> GHC.getLoc (ideclName $ GHC.unLoc imp) <$ guard ((== (mkModuleName $ T.unpack moduleName)) . GHC.unLoc . ideclName $ GHC.unLoc imp))
+#endif
         allImports
   pure $ (verTextDocId, Maybe.mapMaybe (toCurrentRange mp <=< srcSpanToRange) modNameImports)
 

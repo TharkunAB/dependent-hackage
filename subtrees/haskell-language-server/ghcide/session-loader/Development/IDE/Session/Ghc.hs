@@ -20,6 +20,9 @@ import           Development.IDE.Core.Shake         hiding (Log, knownTargets,
                                                      withHieDb)
 import qualified Development.IDE.GHC.Compat         as Compat
 import           Development.IDE.GHC.Compat.CmdLine
+#if MIN_VERSION_ghc(10,1,0)
+import           GHC.Driver.CmdLine                         (mkFlagSpecTrie)
+#endif
 import           Development.IDE.GHC.Compat.Core    hiding (Target, TargetFile,
                                                      TargetModule, Var, Warning,
                                                      getOptions)
@@ -185,7 +188,11 @@ newComponentCache recorder exts cfp hsc_env old_cis new_cis = do
         bad_units = OS.fromList $ concat $ do
             x <- map errMsgDiagnostic closure_errs
             DriverHomePackagesNotClosed us <- pure x
+#if MIN_VERSION_ghc(10,1,0)
+            pure [u | (u1, u2) <- us, u <- [u1, u2]]
+#else
             pure us
+#endif
         isBad ci = (homeUnitId_ (componentDynFlags ci)) `OS.member` bad_units
     -- Whenever we spin up a session on Linux, dynamically load libm.so.6
     -- in. We need this in case the binary is statically linked, in which
@@ -240,7 +247,13 @@ setOptions :: GhcMonad m
     -> FilePath -- ^ root dir, see Note [Root Directory]
     -> m (NonEmpty HomeUnitConfig)
 setOptions haddockOpt cfp (ComponentOptions theOpts compRoot _) dflags rootDir = do
-    ((theOpts',_errs,_warns),units) <- processCmdLineP unit_flags [] (map noLoc theOpts)
+    ((theOpts',_errs,_warns),units) <- processCmdLineP
+#if MIN_VERSION_ghc(10,1,0)
+      (mkFlagSpecTrie unit_flags)
+#else
+      unit_flags
+#endif
+      [] (map noLoc theOpts)
     case NE.nonEmpty units of
       Just us -> initMulti us
       Nothing -> do
@@ -467,7 +480,13 @@ sort the units.
 -- expanded and units sorted. See Note [Avoiding bad interface files].
 cacheDirOptions :: Recorder (WithPriority Log) -> FilePath -> [String] -> IO [String]
 cacheDirOptions recorder compRoot opts = do
-  ((global, _errs, _warns), unitArgs) <- processCmdLineP unit_flags [] (map noLoc opts)
+  ((global, _errs, _warns), unitArgs) <- processCmdLineP
+#if MIN_VERSION_ghc(10,1,0)
+      (mkFlagSpecTrie unit_flags)
+#else
+      unit_flags
+#endif
+      [] (map noLoc opts)
   units <- mapM (readResponseFileArg recorder compRoot) unitArgs
   evaluate $ force $ map unLoc global ++ concatMap ("-unit" :) (sort units)
 

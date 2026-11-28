@@ -143,6 +143,11 @@ setWays :: Ways -> DynFlags -> DynFlags
 setWays newWays flags =
   flags { Session.targetWays_ = newWays}
 
+#if MIN_VERSION_ghc(10,1,0)
+wayUnsetGeneralFlags :: a -> Way -> [GeneralFlag]
+wayUnsetGeneralFlags _ _ = []
+#endif
+
 -- -------------------------------------------------------
 -- Backend helpers
 -- -------------------------------------------------------

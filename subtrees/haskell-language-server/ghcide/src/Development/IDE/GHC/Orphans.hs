@@ -8,6 +8,9 @@
 --   Note that the 'NFData' instances may not be law abiding.
 module Development.IDE.GHC.Orphans() where
 import           Development.IDE.GHC.Compat
+#if MIN_VERSION_ghc(10,1,0)
+import           GHC.Types.UnresolvedImport (UnresolvedImport (..))
+#endif
 import           Development.IDE.GHC.Util
 
 import           Control.DeepSeq
@@ -52,7 +55,18 @@ instance NFData SafeHaskellMode where rnf = rwhnf
 instance NFData Fixity where rnf = rwhnf
 #endif
 instance Show Linkable where show = unpack . printOutputable
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(10,1,0)
+instance (NFData a) => NFData (LinkableWith a) where
+  rnf (Linkable a b c) = rnf a `seq` rnf b `seq` rnf c
+instance NFData LinkableObjectSort where rnf = rwhnf
+instance NFData ModuleByteCode where
+  rnf (ModuleByteCode m a b c) = rnf m `seq` seqCompiledByteCode a `seq` rnf b `seq` rnf c
+instance NFData LinkablePart where
+  rnf (DotO a b)   = rnf a `seq` rnf b
+  rnf (DotA f)     = rnf f
+  rnf (DotDLL f)   = rnf f
+  rnf (DotGBC mbc) = rnf mbc
+#elif MIN_VERSION_ghc(9,11,0)
 instance NFData Linkable where rnf (Linkable a b c) = rnf a `seq` rnf b `seq` rnf c
 instance NFData LinkableObjectSort where rnf = rwhnf
 instance NFData LinkablePart where
@@ -73,15 +87,19 @@ instance NFData Unlinked where
   rnf (LoadedBCOs us)    = rnf us
 #endif
 
+#if !MIN_VERSION_ghc(10,1,0)
 instance NFData WholeCoreBindings where
 #if MIN_VERSION_ghc(9,11,0)
   rnf (WholeCoreBindings bs m ml f) = rnf bs `seq` rnf m `seq` rnf ml `seq` rnf f
 #else
   rnf (WholeCoreBindings bs m ml) = rnf bs `seq` rnf m `seq` rnf ml
 #endif
+#endif
 
 instance NFData ModLocation where
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(10,1,0)
+    rnf (OsPathModLocation mf f1 f2 f3 f4 f5 f6) = rnf mf `seq` rnf f1 `seq` rnf f2 `seq` rnf f3 `seq` rnf f4 `seq` rnf f5 `seq` rnf f6
+#elif MIN_VERSION_ghc(9,11,0)
     rnf (OsPathModLocation mf f1 f2 f3 f4 f5) = rnf mf `seq` rnf f1 `seq` rnf f2 `seq` rnf f3 `seq` rnf f4 `seq` rnf f5
 #else
     rnf (ModLocation mf f1 f2 f3 f4 f5) = rnf mf `seq` rnf f1 `seq` rnf f2 `seq` rnf f3 `seq` rnf f4 `seq` rnf f5
@@ -92,6 +110,13 @@ instance Show InteractiveImport where show = unpack . printOutputable
 instance Show PackageName  where show = unpack . printOutputable
 
 instance Show UnitId where show = unpack . printOutputable
+#if MIN_VERSION_ghc(9,15,0)
+deriving instance Ord GeneratedSrcSpanDetails
+#endif
+#if MIN_VERSION_ghc(10,1,0)
+instance NFData a => NFData (UnresolvedImport a) where
+  rnf (UnresolvedImport s l pq b m) = s `seq` l `seq` rnf pq `seq` b `seq` rnf m
+#endif
 deriving instance Ord SrcSpan
 deriving instance Ord UnhelpfulSpanReason
 

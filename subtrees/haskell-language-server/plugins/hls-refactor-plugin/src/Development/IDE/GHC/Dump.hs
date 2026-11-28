@@ -75,8 +75,10 @@ showAstDataHtml a0 = html $
               `ext2Q` located
               `extQ` srcSpanAnnA
               `extQ` srcSpanAnnL
+#if !MIN_VERSION_ghc(10,1,0)
               `extQ` srcSpanAnnP
               `extQ` srcSpanAnnC
+#endif
               `extQ` srcSpanAnnN
 
       where generic :: Data a => a -> SDoc
@@ -243,7 +245,9 @@ showAstDataHtml a0 = html $
             annotationEpAnnHsLet :: EpAnn NoEpAnns -> SDoc
             annotationEpAnnHsLet = annotation' (text "EpAnn NoEpAnns")
 
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(9,15,0)
+            annotationAnnList :: EpAnn AnnList -> SDoc
+#elif MIN_VERSION_ghc(9,11,0)
             annotationAnnList :: EpAnn (AnnList ()) -> SDoc
 #else
             annotationAnnList :: EpAnn AnnList -> SDoc
@@ -272,18 +276,22 @@ showAstDataHtml a0 = html $
             srcSpanAnnA :: EpAnn AnnListItem -> SDoc
             srcSpanAnnA = locatedAnn'' (text "SrcSpanAnnA")
 
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(9,15,0)
+            srcSpanAnnL :: EpAnn AnnList -> SDoc
+#elif MIN_VERSION_ghc(9,11,0)
             srcSpanAnnL :: EpAnn (AnnList ()) -> SDoc
 #else
             srcSpanAnnL :: EpAnn AnnList -> SDoc
 #endif
             srcSpanAnnL = locatedAnn'' (text "SrcSpanAnnL")
 
+#if !MIN_VERSION_ghc(10,1,0)
             srcSpanAnnP :: EpAnn AnnPragma -> SDoc
             srcSpanAnnP = locatedAnn'' (text "SrcSpanAnnP")
 
             srcSpanAnnC :: EpAnn AnnContext -> SDoc
             srcSpanAnnC = locatedAnn'' (text "SrcSpanAnnC")
+#endif
 
             srcSpanAnnN :: EpAnn NameAnn -> SDoc
             srcSpanAnnN = locatedAnn'' (text "SrcSpanAnnN")

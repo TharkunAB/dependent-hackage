@@ -30,7 +30,10 @@ import           Development.IDE.Types.Location
 import qualified GHC.LanguageExtensions            as LangExt
 import qualified GHC.Runtime.Loader                as Loader
 import           GHC.Utils.Logger                  (LogFlags (..))
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(9,15,0)
+import           GHC.Driver.Config.Parser          (supportedLanguagePragmas)
+import           GHC.Types.SourceError             (initSourceErrorContext)
+#elif MIN_VERSION_ghc(9,13,0)
 import           GHC.Driver.Config.Parser          (supportedLanguagePragmas)
 #endif
 import           System.FilePath
@@ -147,7 +150,10 @@ parsePragmasIntoHscEnv
     -> Util.StringBuffer
     -> IO (Either [FileDiagnostic] ([String], HscEnv))
 parsePragmasIntoHscEnv env fp contents = catchSrcErrors dflags0 "pragmas" $ do
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(9,15,0)
+    let supportedExts = supportedLanguagePragmas dflags0
+    let (_warns,opts) = getOptions (initParserOpts dflags0) (initSourceErrorContext dflags0) supportedExts contents fp
+#elif MIN_VERSION_ghc(9,13,0)
     let supportedExts = supportedLanguagePragmas dflags0
     let (_warns,opts) = getOptions (initParserOpts dflags0) supportedExts contents fp
 #else

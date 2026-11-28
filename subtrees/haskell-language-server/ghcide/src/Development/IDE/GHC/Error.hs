@@ -99,7 +99,7 @@ diagFromSDocWithOptionalOrigMsg diagSource dflags err =
 
 -- | Convert a GHC SrcSpan to a DAML compiler Range
 srcSpanToRange :: SrcSpan -> Maybe Range
-srcSpanToRange (UnhelpfulSpan _)           = Nothing
+srcSpanToRange (Compat.UnhelpfulSpan _)           = Nothing
 srcSpanToRange (Compat.RealSrcSpan real _) = Just $ realSrcSpanToRange real
 -- srcSpanToRange = fmap realSrcSpanToRange . realSpan
 
@@ -138,7 +138,7 @@ realSrcLocToCodePointPosition real =
 -- | Extract a file name from a GHC SrcSpan (use message for unhelpful ones)
 -- FIXME This may not be an _absolute_ file name, needs fixing.
 srcSpanToFilename :: SrcSpan -> Maybe FilePath
-srcSpanToFilename (UnhelpfulSpan _)  = Nothing
+srcSpanToFilename (Compat.UnhelpfulSpan _)  = Nothing
 srcSpanToFilename (Compat.RealSrcSpan real _) = Just $ Compat.unpackFS $ srcSpanFile real
 -- srcSpanToFilename = fmap (FS.unpackFS . srcSpanFile) . realSpan
 
@@ -208,7 +208,7 @@ realSpan :: SrcSpan
          -> Maybe RealSrcSpan
 realSpan = \case
   Compat.RealSrcSpan r _ -> Just r
-  UnhelpfulSpan _        -> Nothing
+  Compat.UnhelpfulSpan _ -> Nothing
 
 
 -- | Catch the errors thrown by GHC (SourceErrors and

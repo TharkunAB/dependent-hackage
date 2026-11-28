@@ -38,8 +38,15 @@ import           Distribution.Simple.BuildTarget               (readBuildTargets
 import           Distribution.Simple.Errors                    (CabalException)
 import           Distribution.Simple.Utils                     (VerboseException)
 #endif
+#if MIN_VERSION_Cabal(3, 17, 0)
+import           Distribution.Verbosity                        (defaultVerbosityHandles,
+                                                                mkVerbosity,
+                                                                silent,
+                                                                verboseNoStderr)
+#else
 import           Distribution.Verbosity                        (silent,
                                                                 verboseNoStderr)
+#endif
 import           Ide.Logger
 import           Ide.Plugin.Cabal.CabalAdd.CodeAction          (buildInfoToHsSourceDirs,
                                                                 mkModuleInsertionConfig,
@@ -210,7 +217,11 @@ isModuleDeclaredE pd cabalFilePath haskellFilePath = do
 #else
     $ try @IOError
 #endif
+#if MIN_VERSION_Cabal(3, 17, 0)
+    $ readBuildTargets (mkVerbosity defaultVerbosityHandles (verboseNoStderr silent)) pd [haskellFileRelativePath]
+#else
     $ readBuildTargets (verboseNoStderr silent) pd [haskellFileRelativePath]
+#endif
   case buildTargetsM of
     Left _ -> pure False
     Right buildTargets -> do

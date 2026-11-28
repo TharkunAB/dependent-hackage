@@ -16,7 +16,11 @@ module Development.IDE.GHC.Compat.Units (
     UnitInfoMap,
     getUnitInfoMap,
     lookupUnit,
+#if MIN_VERSION_ghc(10,1,0)
+    Development.IDE.GHC.Compat.Units.lookupUnit',
+#else
     lookupUnit',
+#endif
     -- * UnitInfo
     UnitInfo,
     unitExposedModules,
@@ -59,6 +63,9 @@ import qualified GHC
 import qualified GHC.Data.ShortText                    as ST
 import qualified GHC.Driver.Session                    as DynFlags
 import           GHC.Types.PkgQual                     (PkgQual (NoPkgQual))
+#if MIN_VERSION_ghc(10,1,0)
+import           GHC.Unit.Types                        (ModuleLookupScope (LookupUser))
+#endif
 import           GHC.Types.Unique.Set
 import           GHC.Unit.External
 import qualified GHC.Unit.Finder                       as GHC
@@ -90,7 +97,14 @@ unitState = ue_units . hsc_unit_env
 
 createUnitEnvFromFlags :: NE.NonEmpty DynFlags -> IO HomeUnitGraph
 createUnitEnvFromFlags unitDflags = do
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+  let mkEntry dflags = do
+        hpt <- emptyHomePackageTable
+        let us = State.emptyUnitState -- placeholder UnitState
+        pure (homeUnitId_ dflags, mkHomeUnitEnv us dflags hpt Nothing)
+  unitEnvList <- mapM mkEntry (NE.toList unitDflags)
+  pure $ unitEnv_new (Map.fromList unitEnvList)
+#elif MIN_VERSION_ghc(9,13,0)
   let mkEntry dflags = do
         hpt <- emptyHomePackageTable
         let us = State.emptyUnitState -- placeholder UnitState
@@ -110,6 +124,18 @@ initUnits unitDflags env = do
   initial_home_graph <- createUnitEnvFromFlags (dflags0 NE.:| unitDflags)
   let home_units = unitEnv_keys initial_home_graph
   home_unit_graph <- forM initial_home_graph $ \homeUnitEnv -> do
+#if MIN_VERSION_ghc(10,1,0)
+    let dflags = homeUnitEnv_dflags homeUnitEnv
+        old_hpt = homeUnitEnv_hpt homeUnitEnv
+    (unit_state, home_unit, mconstants) <- State.initUnits (hsc_logger env) dflags (ue_uic (hsc_unit_env env)) home_units
+    updated_dflags <- DynFlags.updatePlatformConstants dflags mconstants
+    pure HomeUnitEnv
+      { homeUnitEnv_units = unit_state
+      , homeUnitEnv_dflags = updated_dflags
+      , homeUnitEnv_hpt = old_hpt
+      , homeUnitEnv_home_unit = Just home_unit
+      }
+#else
     let cached_unit_dbs = homeUnitEnv_unit_dbs homeUnitEnv
         dflags = homeUnitEnv_dflags homeUnitEnv
         old_hpt = homeUnitEnv_hpt homeUnitEnv
@@ -124,6 +150,7 @@ initUnits unitDflags env = do
       , homeUnitEnv_hpt = old_hpt
       , homeUnitEnv_home_unit = Just home_unit
       }
+#endif
 
   let dflags1 = homeUnitEnv_dflags $ unitEnv_lookup (homeUnitId_ dflags0) home_unit_graph
   let unit_env = UnitEnv
@@ -134,6 +161,9 @@ initUnits unitDflags env = do
         , ue_eps             = ue_eps (hsc_unit_env env)
 #if MIN_VERSION_ghc(9,13,0)
         , ue_module_graph    = emptyMG
+#endif
+#if MIN_VERSION_ghc(10,1,0)
+        , ue_uic             = ue_uic (hsc_unit_env env)
 #endif
         }
   pure $ hscSetFlags dflags1 $ hscSetUnitEnv unit_env env
@@ -157,7 +187,11 @@ lookupModuleWithSuggestions
   -> GHC.PkgQual
   -> LookupResult
 lookupModuleWithSuggestions env modname mpkg =
+#if MIN_VERSION_ghc(10,1,0)
+  State.lookupModuleWithSuggestions (unitState env) LookupUser modname mpkg
+#else
   State.lookupModuleWithSuggestions (unitState env) modname mpkg
+#endif
 
 getUnitInfoMap :: HscEnv -> UnitInfoMap
 getUnitInfoMap =
@@ -166,8 +200,17 @@ getUnitInfoMap =
 lookupUnit :: HscEnv -> Unit -> Maybe UnitInfo
 lookupUnit env pid = State.lookupUnit (unitState env) pid
 
+#if MIN_VERSION_ghc(10,1,0)
+lookupUnit' :: Bool -> UnitInfoMap -> PreloadUnitClosure -> Unit -> Maybe UnitInfo
+lookupUnit' hasImports uim _prClsre u = State.lookupUnit' hasImports uim u
+#endif
+
 preloadClosureUs :: HscEnv -> PreloadUnitClosure
+#if MIN_VERSION_ghc(10,1,0)
+preloadClosureUs = mkUniqSet . State.preloadUnits . unitState
+#else
 preloadClosureUs = State.preloadClosure . unitState
+#endif
 
 unitHaddockInterfaces :: UnitInfo -> [FilePath]
 unitHaddockInterfaces =
@@ -205,7 +248,11 @@ showSDocForUser' env = showSDocForUser (hsc_dflags env) (unitState env)
 
 findImportedModule :: HscEnv -> ModuleName -> IO (Maybe Module)
 findImportedModule env mn = do
+#if MIN_VERSION_ghc(10,1,0)
+    res <- GHC.runFinderM $ GHC.findImportedModule env LookupUser mn NoPkgQual
+#else
     res <- GHC.findImportedModule env mn NoPkgQual
+#endif
     case res of
         Found _ mod -> pure . pure $ mod
         _           -> pure Nothing

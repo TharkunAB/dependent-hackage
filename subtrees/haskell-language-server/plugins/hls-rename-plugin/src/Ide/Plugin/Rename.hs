@@ -128,7 +128,11 @@ renameModuleProvider recorder state _ (RenameFilesParams renames) = do
             newNfp <- fmap toNormalizedFilePath $ uriToFilePathE $ Uri newUri
             pm <- runActionE "Rename.GetParsedModule" state
                 (useE GetParsedModule oldNfp)
+#if MIN_VERSION_ghc(9,15,0)
+            let oldModuleNameM = moduleNameString . hsModuleName . unLoc <$> (hsmodName $ unLoc $ pm_parsed_source pm)
+#else
             let oldModuleNameM = moduleNameString . unLoc <$> (hsmodName $ unLoc $ pm_parsed_source pm)
+#endif
             newModulePathM <- guessModuleName newNfp oldNfp
             case (oldModuleNameM, newModulePathM) of
                 (Just oldModulePath, Just newModulePath) -> do
@@ -193,11 +197,19 @@ failWhenImportOrExport state nfp refLocs names = do
     pm <- runActionE "Rename.GetParsedModule" state
          (useE GetParsedModule nfp)
     let hsMod = unLoc $ pm_parsed_source pm
+#if MIN_VERSION_ghc(9,15,0)
+    case (hsModuleName . unLoc <$> hsmodName hsMod, hsmodExports hsMod) of
+        (mbModName, _) | not $ any (\n -> nameIsLocalOrFrom (replaceModName n mbModName) n) names
+            -> throwError $ PluginInternalError "Renaming of an imported name is unsupported"
+        (_, Just exports) | any ((`HS.member` refLocs) . unsafeSrcSpanToLoc . getLoc) exports
+            -> throwError $ PluginInternalError "Renaming of an exported name is unsupported"
+#else
     case (unLoc <$> hsmodName hsMod, hsmodExports hsMod) of
         (mbModName, _) | not $ any (\n -> nameIsLocalOrFrom (replaceModName n mbModName) n) names
             -> throwError $ PluginInternalError "Renaming of an imported name is unsupported"
         (_, Just (L _ exports)) | any ((`HS.member` refLocs) . unsafeSrcSpanToLoc . getLoc) exports
             -> throwError $ PluginInternalError "Renaming of an exported name is unsupported"
+#endif
         (Just _, Nothing) -> throwError $ PluginInternalError "Explicit export list required for renaming"
         _ -> pure ()
 

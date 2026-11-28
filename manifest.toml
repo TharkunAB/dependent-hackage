@@ -30,7 +30,7 @@ name = "dependent-liquid-haskell-plugin"
 local_path = "../dependent-liquid-haskell-plugin"
 github_repo = "TharkunAB/dependent-liquid-haskell-plugin"
 subdirs = ["."]
-optional = true
+optional = false
 
 [[subtrees]]
 name = "cabal-gild"
@@ -50,4 +50,9 @@ subdirs = ["."]
 [[subtrees]]
 name = "liquidhaskell"
 path = "subtrees/liquidhaskell"
-subdirs = ["liquidhaskell-boot", "."]
+subdirs = ["liquid-fixpoint", "liquidhaskell-boot", "liquid-prelude", "."]
+
+[[subtrees]]
+name = "haskell-language-server"
+path = "subtrees/haskell-language-server"
+subdirs = ["hls-graph", "hls-plugin-api", "ghcide", "."]

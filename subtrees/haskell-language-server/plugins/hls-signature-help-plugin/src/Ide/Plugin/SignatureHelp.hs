@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP                      #-}
 {-# LANGUAGE DataKinds                #-}
 {-# LANGUAGE DisambiguateRecordFields #-}
 {-# LANGUAGE GADTs                    #-}
@@ -252,7 +253,11 @@ findParameterStringRanges totalPrefixLength functionTypeString (parameterTypeStr
 --   2) toplevel foralls are ignored
 splitFunTysIgnoringForAll :: Type -> [(Type, Maybe FunTyFlag)]
 splitFunTysIgnoringForAll ty = case ty & dropForAlls & splitFunTy_maybe of
+#if MIN_VERSION_ghc(9,15,0)
+  Just (funTyFlag, _matchability, _mult, parameterType, resultType) ->
+#else
   Just (funTyFlag, _mult, parameterType, resultType) ->
+#endif
     (parameterType, Just funTyFlag) : splitFunTysIgnoringForAll resultType
   Nothing -> [(ty, Nothing)]
 

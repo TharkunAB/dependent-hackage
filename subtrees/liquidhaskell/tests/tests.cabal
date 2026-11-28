@@ -1,0 +1,2851 @@
+cabal-version:      3.4
+name:               tests
+version:            0.1.0.0
+
+-- A short (one-line) description of the package.
+-- synopsis:
+
+-- A longer description of the package.
+-- description:
+
+author:             The Liquid Haskell Developers
+
+flag stack
+  default:     False
+  manual:      True
+  description: Enable when building with stack to prevent tests
+               from using cabal-install, and to mark all executables as
+               " buildable: False " by default
+
+flag measure-timings
+  default:     False
+  manual:      True
+  description: Enable when collecting timing information.
+
+executable test-driver
+    main-is:        driver.hs
+    hs-source-dirs: harness
+    if flag(stack)
+      hs-source-dirs: stack_driver
+    else
+      hs-source-dirs: cabal_driver
+
+    build-depends:    base < 5
+                    , shelly
+                    , text
+                    , bytestring
+                    , containers
+                    , liquidhaskell
+                    , typed-process
+                    , optparse-applicative
+
+    other-modules:    Test.Build
+                    , Test.Groups
+                    , Test.Options
+
+    ghc-options:      -O2 -j -Wall -Werror
+
+common common-ghc-options
+    ghc-options:      -fplugin=LiquidHaskell
+                      -fkeep-going
+                      -O0
+                      -no-link
+                      -- We do not need code to be generated
+                      -fno-code
+                      -- but we do need interface files to be written to carry
+                      -- specs from imported modules
+                      -fwrite-interface
+    if flag(measure-timings)
+      -- We collect timing measures from GHC whenever the plugin runs
+      -- Doesn't run when linking in particular. See
+      -- https://github.com/haskell/cabal/issues/11116
+      --
+      -- We build one module at a time per component, so time measures are
+      -- not affected by parallelism.
+      ghc-options:    -fplugin-opt=LiquidHaskell:--ddump-timings -ddump-to-file -j1
+
+    default-language: Haskell2010
+
+common ghc-options-for-negated-tests
+    ghc-options: -fplugin-opt=LiquidHaskell:--save-bfq-on-error
+
+flag benchmark-stitch-lh
+     default: False
+
+executable benchmark-stitch-lh
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(benchmark-stitch-lh) && flag(stack)
+      buildable:      False
+    build-depends:    prettyprinter >= 1.0
+                    , prettyprinter-ansi-terminal >= 1.1
+                    , mtl >= 2.2.1
+                    , transformers >= 0.4.0.0
+                    , parsec >= 3.1
+                    , haskeline >= 0.7.1.1
+                    , directory >= 1.2.0.1
+                    , hashable >= 1.2.7.0
+                    , deepseq >= 1.4
+                    , liquidhaskell
+                    , base
+                    , containers
+                    , liquid-prelude
+
+    other-modules:
+                      Language.Stitch.LH.Check
+                    -- , Language.Stitch.LH.CSE
+                    , Language.Stitch.LH.Data.List
+                    , Language.Stitch.LH.Eval
+                    , Language.Stitch.LH.Lex
+                    , Language.Stitch.LH.Monad
+                    , Language.Stitch.LH.Op
+                    , Language.Stitch.LH.Pretty
+                    , Language.Stitch.LH.Statement
+                    , Language.Stitch.LH.Step
+                    , Language.Stitch.LH.Token
+                    , Language.Stitch.LH.Type
+                    , Language.Stitch.LH.Unchecked
+                    , Language.Stitch.LH.Util
+                    , Language.Stitch.LH.Data.Nat
+
+    hs-source-dirs:
+                      benchmarks/stitch-lh/src
+
+    -- TODO: Language.Stitch.LH.Parse breaks on GHC 9+ after #1984,
+    --       so we provide a dummy main in that case and remove its
+    --       dependents
+    if impl(ghc < 9)
+       other-modules:
+                      Language.Stitch.LH.Repl
+                    , Language.Stitch.LH.Parse
+
+       hs-source-dirs:
+                      benchmarks/stitch-lh/main
+    else
+       hs-source-dirs:
+                      app
+
+
+    ghc-options:      -Wall
+                      -Wno-unticked-promoted-constructors
+                      -fno-warn-name-shadowing
+
+flag benchmark-bytestring
+     default: False
+
+executable benchmark-bytestring
+  import:             common-ghc-options
+  main-is:            Main.hs
+
+  if !flag(benchmark-bytestring) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/bytestring-0.9.2.1
+
+  other-modules:      Data.ByteString.Internal
+                    , Data.ByteString.Lazy.Internal
+                    , Data.ByteString.Fusion
+                    , Data.ByteString.Fusion.T
+                    , Data.ByteString.Unsafe
+                    -- TODO-REBARE
+                    -- Data.ByteString.T
+                    , Data.ByteString
+                    -- TODO disable this test when running with CVC5
+                    , Data.ByteString.Lazy
+                    , Data.ByteString.LazyZip
+
+  build-depends:      base
+                    , liquid-prelude
+                    , syb >= 0.7.2
+                    , liquidhaskell
+                    , array >= 0.5.4
+
+  ghc-options:      -Wno-inline-rule-shadowing
+
+flag benchmark-vector-algorithms
+     default: False
+
+executable benchmark-vector-algorithms
+  import:             common-ghc-options
+  main-is:            Main.hs
+
+  if !flag(benchmark-vector-algorithms) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/vector-algorithms-0.5.4.2
+
+  other-modules:      Data.Vector.Algorithms.AmericanFlag
+                    , Data.Vector.Algorithms.Common
+                    , Data.Vector.Algorithms.Heap
+                    , Data.Vector.Algorithms.Insertion
+                    , Data.Vector.Algorithms.Intro
+                    , Data.Vector.Algorithms.Merge
+                    , Data.Vector.Algorithms.Optimal
+                    , Data.Vector.Algorithms.Radix
+                    , Data.Vector.Algorithms.Search
+                    , Data.Vector.Algorithms.Termination
+
+
+  build-depends:      base
+                    , liquid-prelude
+                    , liquid-vector
+                    , bytestring
+                    , primitive
+                    , liquidhaskell
+                    , vector
+
+flag benchmark-cse230
+     default: False
+
+executable benchmark-cse230
+  import:             common-ghc-options
+  main-is:            Main.hs
+
+  if !flag(benchmark-cse230) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/cse230/src/Week10
+
+  other-modules:      Axiomatic
+                    , BigStep
+                    , Expressions
+                    , Imp
+                    , Lec_3_11
+                    , Lec_3_15
+                    , ProofCombinators
+                    , State
+                    , Verifier
+
+  build-depends:      base
+                    , liquid-prelude
+                    , liquidhaskell
+
+flag benchmark-esop2013
+     default: False
+
+executable benchmark-esop2013
+  import:             common-ghc-options
+  main-is:            Main.hs
+  if !flag(benchmark-esop2013) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/esop2013-submission
+
+  other-modules:
+                      Array
+                    , Base
+                    , Fib
+                    , GhcListSort
+                    , ListSort
+                    , Splay
+                    , Toy
+
+  build-depends:      base
+                    , liquid-prelude
+                    , liquidhaskell
+                    , deepseq >= 1.4
+
+  ghc-options:      -Wno-inline-rule-shadowing
+
+flag benchmark-icfp15-pos
+     default: False
+
+executable benchmark-icfp15-pos
+  import:             common-ghc-options
+  main-is:            Main.hs
+  if !flag(benchmark-icfp15-pos) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/icfp15/pos
+
+  other-modules:      Append
+                    , CompareConstraints
+                    , Composition
+                    , DBMovies
+                    , DataBase
+                    , FoldAbs
+                    , IfM
+                    , IfM2
+                    , Incr_elim
+                    , Incr
+                    , Privileges
+                    , RIO
+                    , RIO2
+                    , TestM
+                    , WhileM
+                    , WhileTest
+                    , Dropwhile
+                    -- IGNORED:
+                    -- , CopyRec
+                    -- , TwiceM
+                    -- , FindRec
+
+
+  build-depends:      base
+                    , liquid-prelude
+                    , containers
+                    , ghc-prim
+                    , liquidhaskell
+
+flag benchmark-icfp15-neg
+     default: False
+
+executable benchmark-icfp15-neg
+  import:             common-ghc-options, ghc-options-for-negated-tests
+  main-is:            Main.hs
+  if !flag(benchmark-icfp15-neg) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/icfp15/neg
+
+  other-modules:      Composition
+                    , DBMovies
+                    , DataBase
+                    , IfM
+                    , RIO
+                    , Records
+                    , TestM
+                    , TwiceM
+                    , WhileM
+
+  build-depends:      base
+                    , liquid-prelude
+                    , containers
+                    , ghc-prim
+                    , liquidhaskell
+
+flag prover-foundations
+     default: False
+
+executable prover-foundations
+  import:             common-ghc-options
+  main-is:            Main.hs
+  if !flag(prover-foundations) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/sf
+
+  other-modules:      Basics
+                    , Induction
+                    , InductionRJ
+                    , Lists
+
+  build-depends:      base
+                    , liquid-prelude
+                    , liquidhaskell
+
+flag prover-nople-pos
+     default: False
+
+executable prover-nople-pos
+  import:             common-ghc-options
+  main-is:            Main.hs
+  if !flag(prover-nople-pos) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/popl18/nople/pos
+
+  other-modules:
+                      Append
+                    , ApplicativeId
+                    , ApplicativeMaybe
+                    , BasicLambdas
+                    , Compose
+                    , Euclide
+                    , Fibonacci
+                    , FoldrUniversal
+                    , FunctorId
+                    , FunctorList
+                    , FunctorMaybe
+                    , MapFusion
+                    , MonadId
+                    , MonadList
+                    , MonadMaybe
+                    , MonoidList
+                    , MonoidMaybe
+                    , NatInduction
+                    , NaturalDeduction
+                    , Overview
+                    , Peano
+                    , Solver
+                    , Unification
+                    , Ackermann
+                    , OverviewListInfix
+                    -- IGNORED:
+                    -- , MonadReader
+                    -- , FunctorReader_NoExtensionality
+                    -- , FunctorReader
+                    -- , ApplicativeList
+                    -- , ApplicativeReader
+
+  build-depends:      base
+                    , liquid-prelude
+                    , containers
+                    , liquidhaskell
+                    , prover-ple-lib
+
+flag prover-nople-neg
+     default: False
+
+executable prover-nople-neg
+  import:             common-ghc-options, ghc-options-for-negated-tests
+  main-is:            Main.hs
+  if !flag(prover-nople-neg) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/popl18/nople/neg
+
+  other-modules:
+                      Append
+                    , ApplicativeMaybe
+                    , BasicLambdas
+                    , Fibonacci
+                    , FunctorList
+                    , FunctorMaybe
+                    , MapFusion
+                    , MonadList
+                    , MonadMaybe
+                    , Ackermann
+                    -- IGNORED:
+                    -- , MonadReader
+                    -- , ApplicativeList
+                    -- , ApplicativeReader
+
+  build-depends:      base
+                    , liquid-prelude
+                    , containers
+                    , liquidhaskell
+                    , prover-ple-lib
+
+flag prover-ple-pos
+     default: False
+
+executable prover-ple-pos
+  import:             common-ghc-options
+  main-is:            Main.hs
+  if !flag(prover-ple-pos) && flag(stack)
+    buildable:        False
+
+  hs-source-dirs:     app
+                    , benchmarks/popl18/ple/pos
+
+  other-modules:      Append
+                    , ApplicativeId
+                    , ApplicativeList
+                    , ApplicativeMaybe
+                    , BasicLambdas
+                    , Compose
+                    , Euclide
+                    , Fibonacci
+                    , FoldrUniversal
+                    , FunctorId
+                    , FunctorList
+                    , FunctorMaybe
+                    , Lists
+                    , MapFusion
+                    , Maybe
+                    , MonadId
+                    , MonadList
+                    , MonadMaybe
+                    , MonoidList
+                    , MonoidMaybe
+                    , NatInduction
+                    , NaturalDeduction
+                    , Overview
+                    , Peano
+                    , Solver
+                    , Unification
+                    , Ackermann
+                    , OverviewListInfix
+
+  build-depends:      base
+                    , liquid-prelude
+                    , containers
+                    , liquidhaskell
+                    , prover-ple-lib
+
+flag benchmark-text
+     default: False
+
+executable benchmark-text
+  import: common-ghc-options
+  main-is: Main.hs
+  -- XXX(matt.walker): Get this working!
+
+  if !flag(benchmark-text) && flag(stack)
+    buildable: False
+  buildable: False
+
+  hs-source-dirs: app
+                , benchmarks/text-0.11.2.3
+  c-sources: benchmarks/text-0.11.2.3/cbits/cbits.c
+
+  if impl(ghc < 9.0)
+    other-modules:
+      -- breaks on GHC 9.0+
+      Data.Text.Foreign
+
+  other-modules:
+    Data.Text
+    Data.Text.Axioms
+    Data.Text.Array
+    Data.Text.Encoding
+    Data.Text.Encoding.Error
+    -- Data.Text.IO
+    Data.Text.Internal
+    Data.Text.Lazy
+    -- Data.Text.Lazy.Builder
+    -- Data.Text.Lazy.Builder.Int
+    -- Data.Text.Lazy.Builder.RealFloat
+    Data.Text.Lazy.Encoding
+    -- Data.Text.Lazy.IO
+    Data.Text.Lazy.Internal
+    -- Data.Text.Lazy.Read
+    -- Data.Text.Read
+    Data.Text.Encoding.Fusion
+    Data.Text.Encoding.Fusion.Common
+    Data.Text.Encoding.Utf16
+    Data.Text.Encoding.Utf32
+    Data.Text.Encoding.Utf8
+    Data.Text.Fusion
+    Data.Text.Fusion.CaseMapping
+    Data.Text.Fusion.Common
+    Data.Text.Fusion.Internal
+    Data.Text.Fusion.Size
+    -- Data.Text.IO.Internal
+    -- Data.Text.Lazy.Builder.Functions
+    -- Data.Text.Lazy.Builder.RealFloat.Functions
+    Data.Text.Lazy.Encoding.Fusion
+    Data.Text.Lazy.Fusion
+    Data.Text.Lazy.Search
+    Data.Text.Private
+    Data.Text.Search
+    Data.Text.Unsafe
+    Data.Text.Unsafe.Base
+    Data.Text.UnsafeChar
+    Data.Text.UnsafeShift
+    Data.Text.Util
+
+  build-depends:
+      containers
+    , integer-gmp >= 0.2
+    , syb
+    , base
+    , liquid-prelude
+    , bytestring
+    , ghc-prim
+    , liquidhaskell
+
+  cpp-options: -DINTEGER_GMP
+
+  ghc-options: -Wall -fwarn-tabs
+  ghc-options: -fplugin-opt=LiquidHaskell=--no-check-imports
+
+flag parsing-errors
+     default: False
+
+executable parsing-errors
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(parsing-errors) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      EmptySig
+                    , ParseBind
+                    , ParseClass
+
+    ghc-options:      -fplugin-opt=LiquidHaskell:--expect-error-containing=parse
+
+    build-depends:    base
+                    , bytestring
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   parsing-errors/app
+                    , parsing-errors
+
+flag errors
+     default: False
+
+executable errors
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(errors) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      BadAliasApp
+                    -- , BadPragma0
+                    -- , BadPragma1
+                    -- , BadPragma2
+                    , AmbiguousInline
+                    , AmbiguousReflect
+                    -- , BadAnnotation
+                    -- , BadAnnotation1
+                    , BadData0
+                    , BadData1
+                    , BadData2
+                    , BadDataSelectorTypes
+                    , BadDataCon2
+                    , BadDataConType1
+                    , BadDataConType2
+                    , BadDataConType
+                    , BadDataDeclTyVars
+                    , BadGADT
+                    , BadPredApp
+                    , PredArityMismatch
+                    -- , BadQualifier
+                    , BadSig0
+                    , BadSig1
+                    , BadSyn1
+                    , BadSyn2
+                    , BadSyn3
+                    , BadSyn4
+                    , CyclicExprAlias0
+                    , CyclicExprAlias1
+                    , CyclicExprAlias2
+                    , CyclicExprAlias3
+                    , CyclicPredAlias0
+                    , CyclicPredAlias1
+                    , CyclicPredAlias2
+                    , CyclicPredAlias3
+                    , CyclicTypeAlias0
+                    , CyclicTypeAlias1
+                    , CyclicTypeAlias2
+                    , CyclicTypeAlias3
+                    , DupAlias
+                    , DupData
+                    , DupFunSigs
+                    , DupMeasure
+                    , ElabLocation
+                    , EmptyData
+                    , ErrLocation
+                    , ErrLocation2
+                    , ExtraAbsRefArgs
+                    -- , ExportMeasure0
+                    -- , ExportReflect0
+                    , Fractional
+                    , HigherOrderBinder
+                    , HoleCrash1
+                    , HoleCrash2
+                    , HoleCrash3
+                    , Inconsistent0
+                    , Inconsistent1
+                    , Inconsistent2
+                    , InlineSubExp0
+                    , InlineSubExp1
+                    , IrregularData
+                    , KVars
+                    , LiftMeasureCase
+                    , LocalHole
+                    , MissingAssume
+                    -- , MissingField1
+                    , MissingReflect
+                    , MissingSizeFun
+                    , MultiInstMeasures
+                    , MultiRecSels
+                    , Positivity1
+                    , Positivity2
+                    , PositivityCheck
+                    -- , ReflectLam
+                    , ReWrite5
+                    , ReWrite6
+                    , ReWrite7
+                    , ReWrite8
+                    , ShadowFieldInline
+                    , ShadowFieldReflect
+                    , ShadowMeasure
+                    -- , ShadowMeasureVar
+                    , SplitSubtype
+                    , T1140
+                    , T1498A
+                    , T1498
+                    , T2346
+                    , T2650
+                    , T2704
+                    , T2704Assume
+                    , T2704Metric
+                    , T2704NoHint
+                    , T2736
+                    , T2737
+                    , T773
+                    , T774
+                    , TerminationExprNum
+                    , TerminationExprSort
+                    , TerminationExprUnb
+                    -- , TODOUnboundAbsRef
+                    -- , TODOVarInTypeAlias
+                    , UnboundAbsRef
+                    -- , UnboundCheckVar
+                    , UnboundFunInSpec1
+                    , UnboundFunInSpec2
+                    , UnboundFunInSpec
+                    , UnboundVarInAssume
+                    , UnboundVarInLocSig
+                    , UnboundVarInSpec
+                    , StratNonLocal
+                    , StratNoLex
+                    , StratNoPropRec
+                    , StratNoPropRet
+                    , StratNoRefCtor
+                    , StratNotAdt
+                    , StratRecOccNotSmall
+
+    build-depends:    base
+                    , liquid-prelude
+                    , bytestring
+                    , containers
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , errors
+
+flag parser-pos
+     default: False
+
+executable parser-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(parser-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      NestedTuples
+                    , Parens
+                    , ReflectedInfix
+                    , T1012
+                    , T1481
+                    , T1531
+                    , T338
+                    , T871
+                    , T873
+                    , T884
+                    , T892
+                    , TokensAsPrefixes
+                    , Tuples
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , parser/pos
+
+flag names-pos
+     default: False
+
+executable names-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(names-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Alias00
+                    , Assume00
+                    , Assume01
+                    , BasicLambdas00
+                    , BasicLambdas01
+                    , Capture01
+                    , Capture02
+                    , ClojurVector
+                    , DataFields
+                    , DefineLenResolve
+                    , DependentPairAlias
+                    , DependentPairShorthand
+                    , ExpandsDependentPairs
+                    , ExprAliases
+                    , ExprAliasesCopycat
+                    , HideName00
+                    , HidePrelude
+                    , ImportedTypeAlias
+                    , List00
+                    , Local00
+                    , Local01
+                    , Local02
+                    , Local03
+                    , LocalAssume
+                    , LocalSpec
+                    , Nat1
+                    , Nat2
+                    , NatFoo
+                    , QualifiedPredAliases
+                    , QualifiedTypeAliases
+                    , Ord
+                    , Set00
+                    , Set01
+                    , Set02
+                    , Shadow00
+                    , Shadow01
+                    , T1521
+                    , T675
+                    , TransitivePredAliases
+                    , TupleParse
+                    , TypeAliasShadowing
+                    , Uniques
+                    , Vector04
+                    , Vector0
+                    , Vector1
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquid-vector
+                    , containers
+                    , bytestring
+                    , liquidhaskell
+                    , vector
+
+    hs-source-dirs:   app
+                    , names/pos
+
+flag names-neg
+     default: False
+
+executable names-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(names-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AmbiguousTypeAlias
+                    , Assume00
+                    , Capture01
+                    , DuplicatedAliases
+                    , Local00
+                    , Nat1
+                    , Nat2
+                    , Set00
+                    , Set01
+                    , Set02
+                    , T1078
+                    , UnqualifiedTypeAlias
+                    , Vector0
+                    , Vector1
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquid-vector
+                    , bytestring
+                    , containers
+                    , liquidhaskell
+                    , vector
+
+    hs-source-dirs:   app
+                    , names/neg
+
+flag name-resolution-pos
+     default: False
+
+executable name-resolution-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(names-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      A
+                    , B
+                    , C
+                    , AData
+                    , BData
+                    , CData
+                    , MainData
+
+
+    ghc-options:      -Wall
+
+    build-depends:    base
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , name-resolution/pos
+
+flag reflect-pos
+     default: False
+
+executable reflect-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(reflect-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      DoubleLit
+                    , QuotRemInt
+                    , ReflString0
+                    , ReflString1
+                    , T2405
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , reflect/pos
+
+flag class-pos
+      default: False
+
+executable class-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(class-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      RealProps0
+                    , STMonad
+                    , TypeEquality00
+                    , Class00
+                    , HiddenMethod00
+                    , Inst00
+                    , RealProps1
+                    , TypeEquality01
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , classes/pos
+
+flag class-neg
+      default: False
+
+executable class-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(class-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Class00
+                    , Class01
+                    , Inst00
+                    , RealProps0
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , classes/neg
+
+flag reflect-neg
+     default: False
+
+executable reflect-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(reflect-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      DoubleLit
+                    , ReflString0
+                    , ReflString1
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , reflect/neg
+
+flag measure-pos
+     default: False
+
+executable measure-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(measure-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AbsMeasure
+                    , Bag
+                    , ExactFunApp
+                    , Fst00
+                    , Fst01
+                    , Fst02
+                    , GList000
+                    , GList00Lib
+                    , HiddenData
+                    , HiddenDataLib
+                    , Len00
+                    , Len01
+                    , Len02
+                    , List00
+                    , List00Lib
+                    , List01
+                    , List02
+                    , List02Lib
+                    , MeasureGadt
+                    , Ple00
+                    , Ple01
+                    , Ple1
+                    , Ple1Lib
+                    , PruneHO
+                    , RecordAccessors
+                    , T2528
+                    , T2528Client
+                    , Unpack2629
+                    , Unpack2695
+                    , Using00
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , measure/pos
+
+flag measure-neg
+     default: False
+
+executable measure-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(measure-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Bag
+                    , Fst00
+                    , Fst01
+                    , Fst02
+                    , GList00Lib
+                    , Len00
+                    , Len01
+                    , List00
+                    , List01
+                    , List02
+                    , Ple0
+                    , Ple1
+                    , Ple1Lib
+                    , T2528
+                    , Using00
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+                    , containers
+
+    hs-source-dirs:   app
+                    , measure/neg
+
+flag datacon-pos
+     default: False
+
+executable datacon-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(datacon-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AdtPeano2
+                    , Data00
+                    , Data00Lib
+                    , Data01
+                    , Data02
+                    , Data02Lib
+                    , Date
+                    , NewType
+                    , NewType2
+                    , NewType3
+                    , T1446
+                    , T1473A
+                    , T1473B
+                    , T1476
+                    , T1477
+                    , T1777
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , datacon/pos
+
+flag datacon-neg
+     default: False
+
+executable datacon-neg
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(datacon-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AdtPeano2
+                    , Data00
+                    , Data00Lib
+                    , Data01
+                    , Data02
+                    , Data02Lib
+                    , Date
+                    -- , NewTypes0
+                    , NewTypes
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , datacon/neg
+
+flag Diff
+     default: False
+
+-- Test annotations for the Diff package
+executable Diff
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(Diff) && flag(stack)
+      buildable:      False
+
+    other-modules:    Diff
+                    , DiffContext
+                    , DiffOutput
+                    , LiftedFunctions
+
+    build-depends:    array
+                    , base
+                    , liquidhaskell
+                    , pretty
+
+    hs-source-dirs:   app
+                    , Diff
+
+flag unit-neg
+     default: False
+
+executable unit-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(unit-neg) && flag(stack)
+      buildable:      False
+
+    hs-source-dirs:   app
+                    , neg
+
+    other-modules:
+                      AbsApp
+                    , AbsNegTest
+                    , AdtPeano0
+                    , AdtPeano1
+                    , Alias00
+                    , Ass0
+                    , Ast
+                    , Automate
+                    , AutoSize
+                    , AutoTerm1
+                    , BadNats
+                    , Bag1
+                    , Baz
+                    , BigNum
+                    , BinarySearchOverflow
+                    , Books
+                    -- , Card
+                    , CastedTotality
+                    , CharLiterals
+                    , CheckedNum
+                    , CheckRefinements
+                    , Class1
+                    , Class3
+                    , Class4
+                    , CompareConstraints
+                    , Concat1
+                    , Concat2
+                    , Concat
+                    , ConstraintsAppend
+                    , Constraints
+                    , Contra0
+                    , Coretologic
+                    , CosNegTest
+                    , Csv
+                    , Datacon_eq
+                    , DependentTypes
+                    , Elim000
+                    , Elim_ex_compose
+                    , Elim_ex_list
+                    , Errmsg
+                    , Errorloc
+                    , Eval
+                    , EvalQuery
+                    , Ex0_unsafe
+                    , Ex1_unsafe
+                    , ExactADT6
+                    , ExactGADT6
+                    , ExactGADT7
+                    , ExpNegTest
+                    , Exponential1NegTest
+                    , Exponential2NegTest
+                    , ExponentiationNegTest
+                    , Fail1
+                    , Fail
+                    , FilterAbs
+                    , FoldN1
+                    , FoldN
+                    , FunctionRef
+                    , FunSoundness
+                    , GeneralizedTermination
+                    , Grty0
+                    , Grty1
+                    , Grty2
+                    , Grty3
+                    , HasElem
+                    , Hex00
+                    , HigherOrder
+                    , HolesTop
+                    , Inc2
+                    , IgnoreMethodOutside
+                    , IgnoreNonMethodInInstance
+                    , IgnoreOtherMethodInInstance
+                    , IntAbsRef
+                    , LazyWhere1
+                    , LazyWhere
+                    , LetRecStack
+                    , List00
+                    , ListConcat
+                    , ListElem
+                    , ListKeys
+                    , ListMSort
+                    , Listne
+                    , ListRange
+                    , Lit
+                    , LocalSpec
+                    , LogNegTest
+                    , Mapreduce
+                    , Mapreduce_tiny
+                    -- TODO reenable after fixing apply generation
+                    -- , Maps
+                    , Maybe
+                    , MaybeMonad
+                    , Meas0
+                    , Meas2
+                    , Meas3
+                    , Meas7
+                    , Meas9
+                    , MeasureContains
+                    , MeasureDups
+                    , MergeSort
+                    , Monad3
+                    , Monad4
+                    , Monad5
+                    , Monad6
+                    , Monad7
+                    , Mr00
+                    , MultiParamTypeClasses
+                    , MultipleInvariants
+                    , Multi_pred_app_00
+                    , MyBag
+                    , MyBagDefine
+                    , NameResolution
+                    , NestedRecursion
+                    , NoExhaustiveGuardsError
+                    , Null
+                    , Pair0
+                    , Pair
+                    , PairMeasure
+                    , Pargs1
+                    , Pargs
+                    , Partial
+                    , Poly0
+                    , Poly1
+                    , Poly2_degenerate
+                    , Poly2
+                    , Polypred
+                    , Poslist
+                    , Pred
+                    , Propability0
+                    , Propability
+                    , Prune0
+                    , Range
+                    , Rebind
+                    , Record0
+                    , RecQSort
+                    , RecSelector
+                    , RefCtor
+                    , RefinedProp
+                    , Revshape
+                    , ReWrite2
+                    , ReWrite3
+                    , ReWrite4
+                    , ReWrite
+                    , RG
+                    , Risers
+                    , SafePartialFunctions
+                    , SinNegTest
+                    , Solver
+                    , SqrtNegTest
+                    , Stacks
+                    , State00
+                    , State0
+                    , StateConstraints00
+                    , StateConstraints0
+                    , StateConstraints
+                    , StrictPair0
+                    , StrictPair1
+                    , String00
+                    , Strings
+                    , Sumk
+                    , SumPoly
+                    , T1095C
+                    , T1126
+                    , T1198_3
+                    , T1286
+                    , T1288
+                    , T1490A
+                    , T1490
+                    , T1498A
+                    , T1498
+                    , T1546
+                    , T1553A
+                    , T1553
+                    , T1555
+                    , T1577
+                    , T1604
+                    , T1613
+                    , T1642A
+                    , T1657A
+                    , T1657
+                    , T1659
+                    , T1814
+                    , T1907
+                    , T2512
+                    , T602
+                    , T743
+                    , T743_mini
+                    , TerminationNum0
+                    , TerminationNum
+                    , TermReal
+                    , Test00a
+                    , Test00b
+                    , Test00c
+                    , Test00
+                    , Test1
+                    , Test2
+                    , TopLevel
+                    , TotalHaskell
+                    , Trans
+                    , Truespec
+                    , Tyclass0_unsafe
+                    , TypeLitNat
+                    , Variance
+                    , Vector00
+                    , Vector0a
+                    , Vector1a
+                    , Vector2
+                    , VerifiedNum
+                    , Wrap0
+                    , Wrap1
+                    --- IGNORED
+                    -- , Elim_ex_let
+                    -- , Elim_ex_map_1
+                    -- , Elim_ex_map_2
+                    -- , Elim_ex_map_3
+                    -- , QQTySig
+                    -- , QQTySyn1
+                    -- , QQTySyn2
+                    -- , Variance1
+
+    ghc-options:      -ddump-to-file
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquid-vector
+                    , bytestring
+                    , ghc-prim
+                    , liquidhaskell
+                    , binary
+                    , primitive
+                    , vector
+
+
+flag unit-pos-1
+     default: False
+
+executable unit-pos-1
+    import:           common-ghc-options
+    main-is:          Main.hs
+    -- Modules included in this executable, other than Main.
+    if !flag(unit-pos-1) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Malformed0
+                    , Map0
+                    , Map2
+                    , MapFusion
+                    , Map
+                    , Mapreduce_bare
+                    , MapReduceVerified
+                    , Maps1
+                    , Maps
+                    , MapTvCrash
+                    , MaskError
+                    , Maybe000
+                    , Maybe0
+                    , Maybe1
+                    , Maybe2
+                    , Maybe3
+                    , Maybe4
+                    , Maybe5
+                    , Maybe
+                    , Meas00a
+                    , Meas00
+                    , Meas0a
+                    , Meas0
+                    , Meas10
+                    , Meas11
+                    , Meas1
+                    , Meas2
+                    , Meas4
+                    , Meas5
+                    , Meas6
+                    , Meas7
+                    , Meas8
+                    , Meas9
+                    , Meas12
+                    , MeasureContains
+                    , MeasureDups
+                    , Measures1
+                    , MeasureSets
+                    , Measures
+                    , Merge1
+                    , MergeSort_bag
+                    , MergeSort
+                    , Mod
+                    , ModLib
+                    , ModTest
+                    , Monad2
+                    , Monad5
+                    , Monad6
+                    , Multi_pred_app_00
+                    , Mutrec
+                    , MutuallyDependentADT
+                    , MutualRec
+                    , Nats
+                    , Niki1
+                    , Niki
+                    , NoCaseExpand
+                    , NoExhaustiveGuardsError
+                    , NoPositivityCheck
+                    , Null
+                    , OrdList
+                    , ORM
+                    , Pair00
+                    , Pair0
+                    , Pair
+                    , PairMeasure0
+                    , PairMeasure
+                    , Pargs1
+                    , Pargs
+                    , Partialmeasure
+                    , Partial_tycon
+                    , Permutation
+                    , PersistentVector
+                    , Ple1
+                    , PointDist
+                    , Poly0
+                    , Poly1
+                    , Poly2_degenerate
+                    , Poly2
+                    , Poly3a
+                    , Poly3
+
+    -- LANGUAGE extensions used by modules in this package.
+    -- other-extensions:
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquid-vector
+                    , bytestring
+                    , ghc-prim
+                    , liquidhaskell
+                    , transformers
+                    , primitive
+                    , template-haskell
+                    , deepseq
+                    , vector
+
+    hs-source-dirs:   app
+                    , pos
+
+    c-sources:        ffi-include/foo.c
+    include-dirs:     ffi-include
+
+flag unit-pos-2
+     default: False
+
+executable unit-pos-2
+    import:           common-ghc-options
+    main-is:          Main.hs
+    -- Modules included in this executable, other than Main.
+    if !flag(unit-pos-2) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                     --  Card
+                      ExactADT6
+                    , ExactGADT0
+                    , ExactGADT1
+                    , ExactGADT2
+                    , ExactGADT6
+                    , ExactGADT
+                    , Exp0
+                    , ExponentialPosTest
+                    , ExponentiationPosTest
+                    , ExpPosTest
+                    , Extype
+                    , Fail
+                    , FailName
+                    , FF17
+                    , FF2131
+                    , FFI
+                    , Fib0
+                    , FibEq
+                    , FilterAbs
+                    , FingerTree
+                    , Foldl
+                    , FoldN
+                    , Foldr
+                    , Foo
+                    , For
+                    , Forloop
+                    , Fractional
+                    , FractionalInstance
+                    , GadtEval
+                    , GCD
+                    , GeneralizedTermination
+                    , GhcSort1
+                    , GhcSort2
+                    , GhcSort3
+                    , GhcSort3_T
+                    , Gimme
+                    , Go
+                    , GoodHMeas
+                    , Go_ugly_type
+                    , Graph
+                    , Grty0
+                    , Grty1
+                    , Grty2
+                    , Grty3
+                    , GuardedNegative
+                    , HasElem
+                    , HaskellMeasure
+                    , HedgeUnion
+                    , Hello
+                    , Hex00
+                    , HigherOrderRecFun
+                    , Hole00
+                    , Hole_app
+                    , Hole_fun
+                    , Holes
+                    , Holes_Slicing
+                    , Hutton
+                    , IcfpDemo
+                    , IdNat0
+                    , IdNat
+                    , Ignores
+                    , IgnoreMethod
+                    , Imp0
+                    , Implies
+                    , Infinity
+                    , Infix
+                    , Inline1
+                    , Inline
+                    , Invlhs
+                    , Ite1
+                    , Ite
+                    , Jeff
+                    , KMeansHelper
+                    , Keys
+                    , Kmp
+                    , KmpIO
+                    , KmpVec
+                    , LambdaDeBruijn
+                    , LambdaEval
+                    , LambdaEvalMini
+                    , LambdaEvalSuperTiny
+                    , LambdaEvalTiny
+                    , LazyWhere1
+                    , LazyWhere
+                    , Lets
+                    , Lex
+                    , ListAnf
+                    , ListConcat
+                    , ListElem
+                    , ListISort_bag
+                    , ListISort_perm
+                    , ListKeys
+                    , ListLen
+                    , ListLen_LType
+                    , ListMSort
+                    , ListMSort_LType
+                    , ListQSort_LType
+                    , Listqual
+                    , ListRange
+                    , ListRange_LType
+                    , ListReverse_LType
+                    , ListSetDemo
+                    , ListSet
+                    , ListSort
+                    , Lit00
+                    , Lit02
+                    , Lit
+                    , LocalHole
+                    , LocalLazy
+                    , LocalSpec
+                    , LocalSpecLib
+                    , LogicCurry1
+                    , LogPosTest
+                    , Loo
+                    , LooLib
+                    , LooLibLib
+                    , LNot
+                    , T1145a
+                    , T1145b
+                    , T2756
+
+    build-depends:    base
+                    , liquid-finfield
+                    , liquid-prelude
+                    , containers
+                    , liquid-vector
+                    , bytestring
+                    , ghc-prim
+                    , liquidhaskell
+                    , transformers
+                    , primitive
+                    , template-haskell
+                    , deepseq
+                    , vector
+
+    hs-source-dirs:   app
+                    , pos
+
+    c-sources:        ffi-include/foo.c
+    include-dirs:     ffi-include
+
+flag unit-pos-3
+     default: False
+
+executable unit-pos-3
+    import:           common-ghc-options
+    main-is:          Main.hs
+    -- Modules included in this executable, other than Main.
+    if !flag(unit-pos-3) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      MyBag
+                    , MyBagDefine
+                    , NumRefl
+                    , NumRefl1
+                    , StratVal
+                    , Streams
+                    , StrictPair0
+                    , StrictPair1
+                    , String00
+                    , StringLit
+                    , StringOps
+                    , Strings
+                    , StructRec
+                    , Sum
+                    , T1013A
+                    , T1013
+                    , T1024
+                    , T1025a
+                    , T1025
+                    , T1034
+                    , T1045a
+                    , T1045
+                    , T1060
+                    , T1065
+                    , T1074
+                    , T1085
+                    , T1092
+                    , T1095A
+                    , T1095B
+                    , T1095C
+                    , T1100
+                    , T1120A
+                    , T1126a
+                    , T1126
+                    , T1198_1
+                    , T1198_2
+                    , T1198_3
+                    , T1198_4
+                    , T1220
+                    , T1223
+                    , T1267
+                    , T1278_2
+                    , T1278_3
+                    , T1278
+                    , T1286
+                    , T1288
+                    , T1289a
+                    , T1302
+                    , T1336
+                    , T1363
+                    , T1461
+                    , T1498
+                    , T1543
+                    , T1544
+                    , T1547
+                    , T1548
+                    , T1550
+                    , T1555
+                    , T1556
+                    , T1560B
+                    , T1560
+                    , T1567
+                    , T1568
+                    , T1571
+                    , T1577
+                    , T1583
+                    , T1593
+                    , T1595
+                    , T1597
+                    , T1603
+                    , T1633
+                    , T1634
+                    , T1636
+                    , T1642A
+                    , T1642
+                    , T1647
+                    , T1649MeasuresDef
+                    , T1649WorkTypes
+                    , T1657
+                    , T1660
+                    , T1669
+                    , T1670A
+                    , T1670B
+                    , T1697A
+                    , T1697C
+                    , T1697
+                    , T1708
+                    , T1709
+                    , T1749
+                    , T1761
+                    , T1775
+                    , T1812
+                    , T1874
+                    , T2091
+                    , T2093
+                    , T2096
+                    , T2235
+                    , T2237
+                    , T2404
+                    , T2446
+                    , T2499
+                    , T2512
+                    , T2535
+                    , T2579
+                    , T2619
+                    , T2736
+                    , T385
+                    , T531
+                    , T595a
+                    , T595
+                    , T598
+                    , T716
+                    , T819A
+                    , T819
+                    , T820
+                    , T866
+                    , T914
+                    , TagBinder
+                    , Take
+                    , Term0
+                    , Term
+                    , Termination
+                    , TerminationNum0
+                    , TerminationNum
+                    , Test000
+                    , Test00b
+                    , Test00c
+                    , Test00
+                    , Test00_int
+                    , Test00_old
+                    , Test0
+                    , Test1
+                    , Test2
+                    , Test761
+                    , TestRec
+                    , TestREx
+                    , TokenType
+                    , Top0
+                    , TopLevel
+                    , ToyMVar
+                    , Trans
+                    , Transpose
+                    , TransTAG
+                    , Tup0
+                    , Tupparse
+                    , Tyclass0
+                    , TyExpr
+                    , Tyfam0
+                    , TypeAlias
+                    , TypeLitNat
+                    , TypeLitString
+                    , Tyvar
+                    , UnboxedTuplesAndTH
+                    , UnboxedTuples
+                    , UndecidedGuards
+                    , Unusedtyvars
+                    , Variance2
+                    , Vector00
+                    , Vector1a
+                    , Vector1b
+                    , Vector1
+                    , Vector2
+                    , VerifiedNum
+                    , WBL0
+                    , WBL
+                    , WhyLH
+                    , Words1
+                    , Words
+                    , Wrap0
+                    , Wrap1
+                    , WrapUnWrap
+                    , Zipper000
+                    , Zipper0
+                    , Zipper
+                    , ZipSO
+                    , ZipW1
+                    , ZipW2
+                    , ZipW
+                    --- IGNORED
+                    -- , Variance
+
+
+    -- LANGUAGE extensions used by modules in this package.
+    -- other-extensions:
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquid-vector
+                    , bytestring
+                    , ghc-prim
+                    , liquidhaskell
+                    , transformers
+                    , primitive
+                    , template-haskell
+                    , deepseq
+                    , vector
+
+    hs-source-dirs:   app
+                    , pos
+
+    c-sources:        ffi-include/foo.c
+    include-dirs:     ffi-include
+
+flag unit-pos-4
+     default: False
+
+executable unit-pos-4
+    import:           common-ghc-options
+    main-is:          Main.hs
+    -- Modules included in this executable, other than Main.
+    if !flag(unit-pos-4) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Abs
+                    , AbsPosTest
+                    , Absref_crash0
+                    , Absref_crash
+                    , Ackermann
+                    , Adt0
+                    , AdtList0
+                    , AdtList1
+                    , AdtList2
+                    , AdtList3
+                    , AdtList4
+                    , AdtList5
+                    , AdtPeano0
+                    , AdtPeano1
+                    , Alias00
+                    , Alias01
+                    , Alphaconvert_List
+                    , Alphaconvert_Set
+                    , AmortizedQueue
+                    , Anfbug
+                    , Anftest
+                    , Anish1
+                    , AssumedRecursive
+                    , Assume
+                    , Automate
+                    , AutoSize
+                    , AutoSizeMutual
+                    , AutoTerm1
+                    , AutoTerm
+                    , Avg
+                    , AVL
+                    , AVLRJ
+                    , Bag1
+                    , BangPatterns
+                    , BinarySearch
+                    , BinarySearchOverflow
+                    , Books
+                    , Bool0
+                    , Bool1
+                    , Bool2
+                    , Bounds1
+                    , BST000
+                    , BST
+                    , Case_lambda_join
+                    , CasesToLogic
+                    , Cat
+                    , CharLiterals
+                    , CheckedNum
+                    , Chunks
+                    , Class2
+                    , Class
+                    , ClassReg
+                    , Client521
+                    , ClojurVector
+                    , Cmptag0
+                    , Coercion
+                    , Comma
+                    , CommentedOut
+                    , Compare1
+                    , Compare2
+                    , CompareConstraints
+                    , Compare
+                    , Comprehension
+                    , ComprehensionTerm
+                    , ConstraintsAppend
+                    , Constraints
+                    , Coretologic
+                    , CosPosTest
+                    , CountMonad
+                    , Csgordon_issue_296
+                    , Cut00
+                    , Data2
+                    , DataBase
+                    , Datacon0
+                    , Datacon1
+                    , Datacon_inv
+                    , DataConQuals
+                    , DB00
+                    , Deepmeas0
+                    , DepData
+                    , DependentPairsFun
+                    , DependentPairs
+                    , DepTriples
+                    , Deptup1
+                    , Deptup3
+                    , Deptup
+                    , DeptupW
+                    , Div000
+                    , Dropwhile
+                    , Duplicate_bind
+                    , Elements
+                    , Elems
+                    , Elim00
+                    , Elim01
+                    , Elim_ex_compose
+                    , Elim_ex_let
+                    , Elim_ex_list
+                    , Elim_ex_map_1
+                    , Elim_ex_map_2
+                    , Elim_ex_map_3
+                    , Eqelems
+                    , Eq_poly_measure
+                    , Eval
+                    , EvalQuery
+                    , Even0
+                    , Even
+                    , Ex01
+                    , Ex0
+                    , Ex1
+                    , Lib521
+
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquid-vector
+                    , bytestring
+                    , ghc-prim
+                    , liquidhaskell
+                    , transformers
+                    , primitive
+                    , template-haskell
+                    , deepseq
+                    , vector
+
+    hs-source-dirs:   app
+                    , pos
+
+    c-sources:        ffi-include/foo.c
+    include-dirs:     ffi-include
+
+flag unit-pos-5
+     default: False
+
+executable unit-pos-5
+    import:           common-ghc-options
+    main-is:          Main.hs
+    -- Modules included in this executable, other than Main.
+    if !flag(unit-pos-5) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Poly4
+                    , IgnoreTupleAbsRef
+                    , PolySet
+                    , PolyBag
+                    , Polyfun
+                    , Polyqual
+                    , PositivityCheck
+                    , Poslist_dc
+                    , Poslist
+                    , Pragma0
+                    , Pred
+                    , PrimInt0
+                    , Product
+                    , Profcrasher
+                    , PromotedDataCons
+                    , Propability
+                    , Propmeasure1
+                    , Propmeasure
+                    , QQTySig
+                    , QQTySigTyVars
+                    , QQTySyn
+                    , QualTest
+                    , Range1
+                    , RangeAdt
+                    , Range
+                    , RBTree_col_height
+                    , RBTree_color
+                    , RBTree_height
+                    , RBTree
+                    , RBTree_ord
+                    , RealProps
+                    , Rebind
+                    , Rec_annot_go
+                    , Record0
+                    , Record1
+                    , RecordSelectorError
+                    , RecQSort0
+                    , RecQSort
+                    , RecSelector
+                    , Recursion0
+                    , Reduction
+                    , RefinedADTs
+                    , Reflect0
+                    , ReflectAlias
+                    , ReflectBooleanFunctions
+                    , ReflectMutual
+                    , RelativeComplete
+                    , RepeatHigherOrder
+                    , Repeat
+                    , ResolveA
+                    , ResolveB
+                    , Resolve
+                    , ResolvePred
+                    , Rest
+                    , ReWrite10
+                    , ReWrite2
+                    , ReWrite3
+                    , ReWrite4
+                    , ReWrite5
+                    , ReWrite6
+                    , ReWrite7
+                    , ReWrite8
+                    , ReWrite9
+                    , ReWrite
+                    , Risers
+                    , Rta
+                    , SafePartialFunctions
+                    , Scanr
+                    , SelfList
+                    , SimplerNotation
+                    , SimplifyTup00
+                    , SingletonLists
+                    , SinPosTest
+                    , Solver
+                    , SqrtPosTest
+                    , Spec0
+                    , StackClass
+                    , StackMachine
+                    , Stacks0
+                    , State00
+                    , StateConstraints00
+                    , StateConstraints0
+                    , StateConstraints
+                    , StateF00
+                    , State
+                    , StateInvarint
+                    , StateLib
+
+    -- LANGUAGE extensions used by modules in this package.
+    -- other-extensions:
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquid-vector
+                    , bytestring
+                    , ghc-prim
+                    , liquidhaskell
+                    , transformers
+                    , primitive
+                    , template-haskell
+                    , deepseq
+                    , vector
+
+    hs-source-dirs:   app
+                    , pos
+
+    c-sources:        ffi-include/foo.c
+    include-dirs:     ffi-include
+
+flag absref-pos
+     default: False
+
+executable absref-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(absref-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AbsRef00
+                    , Deppair0
+                    , Deppair2
+                    , Deptup0
+                    , DeptupW
+                    , FlipArgs
+                    , ListISort
+                    , ListISort_LType
+                    , ListQSort
+                    , Papp00
+                    , ParenAbsRef
+                    , PartialPredArgs
+                    , State00
+                    , VectorLoop
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquid-vector
+                    , liquidhaskell
+                    , vector
+
+    hs-source-dirs:   app
+                    , absref/pos
+
+flag absref-neg
+     default: False
+
+executable absref-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(absref-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Deppair0
+                    , Deptup0
+                    , DeptupW
+                    , FlipArgs
+                    , ListISort
+                    , ListISort_LType
+                    , ListQSort
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquid-vector
+                    , liquidhaskell
+                    , vector
+
+    hs-source-dirs:   app
+                    , absref/neg
+
+flag relational-pos
+     default: False
+
+executable relational-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(relational-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Abs
+                    , AsynchCase
+                    , Axiom
+                    , CheckedImp
+--                  , Isort  -- Disabled due to https://github.com/ucsd-progsys/liquidhaskell/issues/2335
+                    , MapFusion
+                    , MutRec
+                    , SndOrdPredNonRel
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquid-vector
+                    , liquidhaskell
+                    , vector
+
+    hs-source-dirs:   app
+                    , relational/pos
+
+flag relational-neg
+     default: False
+
+executable relational-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(relational-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Abs
+                    , ApSum
+                    , ApSumAsync
+                    , Axiom
+                    , CaseOnRec
+                    , CheckedImp
+                    , SndOrdPred
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquid-vector
+                    , liquidhaskell
+                    , vector
+
+    hs-source-dirs:   app
+                    , relational/neg
+
+flag basic-neg
+     default: False
+
+executable basic-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(basic-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AssmRefl01
+                    , AssmRefl02
+                    , AssmRefl03
+                    , AssmRefl04
+                    , DuplicateSpecs
+                    , Inc01
+                    , Inc01q
+                    , Inc02
+                    , Inc03
+                    , Inc04
+                    , Inc04Lib
+                    , List00
+                    , Poly00
+                    , ReflExt01A
+                    , ReflExt01B
+                    , ShadowLogicSymbols
+                    , T1459
+                    , T2349
+                    , T2432
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+                    , bytestring
+
+    hs-source-dirs:   app
+                    , basic/neg
+
+flag basic-pos
+     default: False
+
+executable basic-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(basic-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Alias00
+                    , Alias01
+                    , Alias02
+                    , Alias03
+                    , Alias04
+                    , Alias05
+                    , AssmRefl01
+                    , AssmRefl02A
+                    , AssmRefl02B
+                    , AssmRefl02C
+                    , AssmRefl02D
+                    , AssmRefl03
+                    , AssmRefl04
+                    , AssmReflFilter
+                    , DeadBind00
+                    , DivProps
+                    , Float
+                    , Inc00
+                    , Inc01
+                    , Inc01q
+                    , Inc02
+                    , Inc03
+                    , Inc03Lib
+                    , Inc04
+                    , Infer00
+                    , List00
+                    , MeasureOverlapA
+                    , MeasureOverlapB
+                    , MeasureOverlapC
+                    , MeasureOverlapD
+                    , MeasureOverlapE
+                    , MeasureInvTypeSyn
+                    , NestedInlines
+                    , OpaqueRefl01
+                    , OpaqueRefl02
+                    , OpaqueRefl03A
+                    , OpaqueRefl03B
+                    , OpaqueRefl03C
+                    , OpaqueRefl03D
+                    , OpaqueRefl04
+                    , OpaqueRefl05
+                    , OpaqueRefl06
+                    , Poly00
+                    , ReflExt01
+                    , ReflExt02A
+                    , ReflExt02B
+                    , ReflExt03A
+                    , ReflExt03B
+                    , ReflExt04A
+                    , ReflExt04B
+                    , ReflExt05A
+                    , ReflExt05B
+                    , ReflExt06A
+                    , ReflExt06B
+                    , ReflExt06C
+                    , ReflExt06D
+                    , ReflExt07A
+                    , ReflExt07B
+                    , ReflExt08A
+                    , ReflExt08B
+                    , ShadowLogicSymbols
+                    , SkipDerived00
+                    , T2349
+                    , T2369
+                    , TestAdmit
+                    , UnicodeConstraints
+                    , UnicodeSyntax
+
+    build-depends:    base
+                    , containers
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , basic/pos
+
+flag import-cli
+     default: False
+
+executable import-cli
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(import-cli) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      CliAliasGen00
+                    , Client0
+                    , Client1Lib
+                    , Client2Lib
+                    , CliRedBlue
+                    , ExactGADT9
+                    , FunClashLibLibClient
+                    , LibRedBlue
+                    , LiquidArrayInit
+                    , LiquidArrayNullTerm
+                    , ListClient
+                    , NameClashClient
+                    , RC1015
+                    , ReproUse
+                    , ReExportClient
+                    , ReflectClient0
+                    , ReflectClient1
+                    , ReflectClient2
+                    , ReflectClient3
+                    , ReflectClient4a
+                    , ReflectClient4
+                    , ReflectClient5
+                    , ReflectClient6
+                    , ReflectClient7
+                    , ReflectClient8
+                    , RewriteClient
+                    , STClient
+                    , T1096_Foo
+                    , T1104Client
+                    , T1117
+                    , T1118
+                    , T1180
+                    , T1688
+                    , T1738
+                    , WrapClient
+                    , ExactGADT8Lib
+                    , FunClashLib
+                    , FunClashLibLib
+                    , LibAliasGen00
+                    , LibBlue
+                    , LibRed
+                    , LiquidArrayLib
+                    , ListLib
+                    , NameClashLib
+                    , PeanoLib
+                    , RL1015Lib
+                    , ReproDef
+                    , ReExportLib
+                    , ReflectLib0
+                    , ReflectLib1
+                    , ReflectLib2
+                    , ReflectLib3
+                    , ReflectLib4
+                    , ReflectLib5
+                    , ReflectLib6
+                    , ReflectLib7
+                    , ReflectLib8
+                    , RewriteLib
+                    , STLib
+                    , SpecLib
+                    , T1096_TypesLib
+                    , T1104Lib
+                    , T1117Lib
+                    , T1118Lib1
+                    , T1118Lib2
+                    , T1688Lib
+                    , T1738Lib
+                    , T2198
+                    , WrapLib
+                    , WrapLibCode
+                    , Language
+                    , B
+                    , C
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , import/client
+                    , import/lib
+
+flag ple-pos
+     default: False
+
+executable ple-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(ple-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      BinahQuery
+                    , BinahUpdate
+                    , Compiler
+                    , CCDep
+                    , ExactGADT4
+                    , ExactGADT5
+                    , ExactGADT7
+                    , FilterPLE
+                    , FindPLE
+                    , Fulcrum
+                    , IndLast
+                    , IndPal00
+                    , IndPal0
+                    , IndPalindrome
+                    , IndPerm
+                    , IndStarHole
+                    , IndStar
+                    , Isort_erase
+                    , ListAnd
+                    , Lists
+                    , ListPolySet
+                    , MergeSort
+                    , MJFix
+                    , MossakaBug
+                    , MonadCont
+                    , MonadList
+                    , MonadReader
+                    , MonadState
+                    , NegNormalForm
+                    , NNFPiotr
+                    , PadLeft
+                    -- TODO disable this test when running with CVC5
+                    , Permutations
+                    , Ple0
+                    , PleORM
+                    , Ple_sum
+                    , PolySetFoo
+                    , PolySetBar
+                    , PolyKVar2649
+                    , ReflectDefault
+                    , RegexpDerivative
+                    , RosePLEDiv
+                    , StackCompiler
+                    , STLC0
+                    , STLC1
+                    , STLC2
+                    , STLCB0
+                    , STLCB1
+                    , StlcBug
+                    , T1173
+                    , T1190
+                    , T1257
+                    , T1289
+                    , T1371
+                    , T1371_NNF
+                    , T1382
+                    , T1409
+                    , T1424A
+                    , T1424
+                    , T2582
+                    , T2652
+                    , TestLF780
+                    , Tmp1
+                    , Tmp
+                    , ReaderEta
+                    , SKIEta
+                    , SKIDC
+                    , SKILam
+                    , SKIIdx
+                    , FuseMap
+                    , FuseMapLam
+                    , ProposalLocalRewrites
+                    , PLEMeasureSortCompat
+
+    -- XXX(matt.walker): dies on lists on first compile in ghc 8107
+    --                   ... and on GHC 9+ now too
+    -- if impl(ghc >= 9.0)
+    --   other-modules:  T1302b
+
+
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , ple/pos
+
+flag ple-neg
+     default: False
+
+executable ple-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(ple-neg) && flag(stack)
+      buildable:      False
+
+
+    other-modules:
+                      BinahQuery
+                    , BinahUpdateClient
+                    , BinahUpdate
+                    , BinahUpdateLib1
+                    , BinahUpdateLib
+                    , ExactGADT5
+                    , Ple0
+                    , Ple_sum
+                    , PolyKVar2649a
+                    , PolyKVar2649b
+                    , ReflectDefault
+                    , T1173
+                    , T1192
+                    , T1289
+                    , T1371_Tick
+                    , T1409
+                    , T1424
+
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , ple/neg
+
+flag rankN-pos
+     default: False
+
+executable rankN-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(rankN-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Test0
+                    , Test00
+                    , Test1
+
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , RankNTypes/pos
+
+flag terminate-pos
+     default: False
+
+executable terminate-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(terminate-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      Ackermann
+                    , AutoTerm
+                    , Div
+                    , Lexicographic
+                    , List00
+                    , List00_local
+                    , List00_str
+                    , List01
+                    , List02
+                    , List03
+                    , List04
+                    , List04_local
+                    , List05_local
+                    , LocalTermExpr
+                    , StructSecondArg
+                    , Sum
+                    , T1245
+                    , T1396_0
+                    , T1396_1
+                    , T1403
+                    , Term00
+
+    build-depends:    base
+                    , liquid-prelude
+                    , containers
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , terminate/pos
+
+flag terminate-neg
+     default: False
+
+executable terminate-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(terminate-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      AutoTerm
+                    , Div
+                    , Even
+                    , Qsloop
+                    , Rename
+                    , Sum
+                    , T1404_0
+                    , T1404_1
+                    , T1404_2
+                    , T1404_3
+                    , T745
+                    , Term00
+                    , TestRec
+                    , Total00
+                    , Total02
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , terminate/neg
+
+flag pattern-pos
+     default: False
+
+executable pattern-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(pattern-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      ANF
+                    , Contra0
+                    , Invariants
+                    , Monad0
+                    , Monad1
+                    , Monad7
+                    , MultipleInvariants
+                    , Return00
+                    , Return01
+                    , ReturnStrata00
+                    , TemplateHaskell
+                    , TemplateHaskellLib
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+                    , template-haskell
+                    , transformers
+
+    hs-source-dirs:   app
+                    , pattern/pos
+
+flag typeclass-pos
+     default: False
+
+executable typeclass-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(typeclass-pos) && flag(stack)
+      buildable:      False
+
+    other-modules:
+                      All
+                    , Basic
+                    , BasicImport
+                    , Lib
+                    , Lemma
+                    , PNat
+                    , SemigroupLib
+                    , ConstrainedGADT
+                    , SingleMethod
+                    , HK1
+                    , HK2
+                    , MethodPrefixP
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , typeclasses/pos
+
+flag typeclass-neg
+     default: False
+
+executable typeclass-neg
+    import:           common-ghc-options, ghc-options-for-negated-tests
+    main-is:          Main.hs
+    if !flag(typeclass-neg) && flag(stack)
+      buildable:      False
+
+    other-modules:    ClassMethodWithoutTypeclass
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , typeclasses/neg
+
+flag refcore
+     default: False
+
+executable refcore
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(refcore) && flag(stack)
+      buildable:      False
+    ghc-options: -fforce-recomp
+    other-modules:
+                    Half
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+    hs-source-dirs:   app
+                    , refcore
+    default-extensions: GADTs
+    default-language: Haskell2010
+
+flag typed-holes
+     default: False
+
+executable typed-holes
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(typed-holes) && flag(stack)
+      buildable:      False
+
+    other-modules:    Example0
+                    , Example1
+                    , Example2
+                    , Example3
+                    , Example4
+                    , Example5
+                    , Example6
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    hs-source-dirs:   app
+                    , typed-holes
+
+    default-language: Haskell2010
+
+-- This test suite is for internal function unit tests, not for checking LH on
+-- source files.
+test-suite tasty
+    type:             exitcode-stdio-1.0
+    main-is:          Main.hs
+    other-modules:    ErrorFilterReportTests
+    hs-source-dirs:   tasty
+    build-depends:    base
+                    , mtl
+                    , tasty
+                    , tasty-hunit
+                    , liquidhaskell-boot
+    ghc-options:      -threaded -Werror
+
+test-suite liquidhaskell-test
+  default-language: Haskell2010
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   liquidhaskell-test
+  main-is:          Main.hs
+  other-modules:    QuotRem
+  build-depends:    base
+                  , liquidhaskell
+                  , QuickCheck
+                  , tasty
+                  , tasty-quickcheck
+
+flag plugin-package-pos
+     default: False
+
+executable plugin-package-pos
+    import:           common-ghc-options
+    main-is:          Main.hs
+    if !flag(plugin-package-pos) && flag(stack)
+      buildable:      False
+
+    hs-source-dirs:   app
+                    , plugin-package
+
+    other-modules:    PluginPackageTest
+
+    build-depends:    base
+                    , liquid-prelude
+                    , liquidhaskell
+
+    -- Hide liquidhaskell from regular imports and expose only as plugin package.
+    -- This tests that LHAssumptions modules are found via findPluginModule.
+    ghc-options:      -hide-package liquidhaskell -plugin-package liquidhaskell

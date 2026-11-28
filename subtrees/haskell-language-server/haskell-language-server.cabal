@@ -117,7 +117,7 @@ flag cabalfmt
   manual:      True
 
 common cabalfmt
-  if flag(cabalfmt) && flag(cabal)
+  if flag(cabalfmt) && flag(cabal) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-cabal-fmt-plugin
     cpp-options: -Dhls_cabalfmt
 
@@ -129,7 +129,7 @@ flag isolateCabalfmtTests
 
 library hls-cabal-fmt-plugin
   import:           defaults, pedantic, warnings
-  if !flag(cabalfmt) || !flag(cabal)
+  if !flag(cabalfmt) || !flag(cabal) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.CabalFmt
   hs-source-dirs:   plugins/hls-cabal-fmt-plugin/src
@@ -147,7 +147,7 @@ library hls-cabal-fmt-plugin
 -- The `hls-cabal-plugin` is needed for tests, as we need to install notification handlers
 test-suite hls-cabal-fmt-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(cabalfmt) || !flag(cabal)
+  if !flag(cabalfmt) || !flag(cabal) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-cabal-fmt-plugin/test
@@ -334,13 +334,13 @@ flag class
   manual:      True
 
 common class
-  if flag(class)
+  if flag(class) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-class-plugin
     cpp-options: -Dhls_class
 
 library hls-class-plugin
   import:           defaults, pedantic, warnings
-  if !flag(class)
+  if !flag(class) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:    Ide.Plugin.Class
   other-modules:      Ide.Plugin.Class.CodeAction
@@ -370,7 +370,7 @@ library hls-class-plugin
 
 test-suite hls-class-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(class)
+  if !flag(class) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-class-plugin/test
@@ -452,13 +452,13 @@ flag eval
   manual:      True
 
 common eval
-  if flag(eval)
+  if flag(eval) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-eval-plugin
     cpp-options: -Dhls_eval
 
 library hls-eval-plugin
   import: defaults, pedantic, warnings
-  if !flag(eval)
+  if !flag(eval) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:
     Ide.Plugin.Eval
@@ -507,7 +507,7 @@ library hls-eval-plugin
 
 test-suite hls-eval-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(eval)
+  if !flag(eval) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-eval-plugin/test
@@ -535,13 +535,13 @@ flag importLens
   manual:      False
 
 common importLens
-  if flag(importLens)
+  if flag(importLens) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-explicit-imports-plugin
     cpp-options: -Dhls_importLens
 
 library hls-explicit-imports-plugin
   import:           defaults, pedantic, warnings
-  if !flag(importlens)
+  if !flag(importlens) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.ExplicitImports
   hs-source-dirs:   plugins/hls-explicit-imports-plugin/src
@@ -564,7 +564,7 @@ library hls-explicit-imports-plugin
 
 test-suite hls-explicit-imports-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(importlens)
+  if !flag(importlens) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-explicit-imports-plugin/test
@@ -588,13 +588,13 @@ flag caseSplit
   manual:      True
 
 common caseSplit
-  if flag(casesplit) && !impl(ghc < 9.14)
+  if flag(casesplit) && !impl(ghc < 9.14) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-case-split-plugin
     cpp-options: -Dhls_caseSplit
 
 library hls-case-split-plugin
   import:           defaults, pedantic, warnings
-  if !flag(casesplit) || impl(ghc < 9.14)
+  if !flag(casesplit) || impl(ghc < 9.14) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.CaseSplit
   hs-source-dirs:   plugins/hls-case-split-plugin/src
@@ -617,7 +617,7 @@ library hls-case-split-plugin
 
 test-suite hls-case-split-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(casesplit) || impl(ghc < 9.14)
+  if !flag(casesplit) || impl(ghc < 9.14) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-case-split-plugin/test
@@ -707,13 +707,13 @@ flag retrie
   manual:      True
 
 common retrie
-  if flag(retrie) && (!impl(ghc ==9.10.*) || flag(ignore-plugins-ghc-bounds))
+  if flag(retrie) && ((!impl(ghc ==9.10.*) && !impl(ghc >= 10.1)) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-retrie-plugin
     cpp-options: -Dhls_retrie
 
 library hls-retrie-plugin
   import:           defaults, pedantic, warnings
-  if !(flag(retrie) && (!impl(ghc ==9.10.*) || flag(ignore-plugins-ghc-bounds)))
+  if !(flag(retrie) && ((!impl(ghc ==9.10.*) && !impl(ghc >= 10.1)) || flag(ignore-plugins-ghc-bounds)))
     buildable: False
   exposed-modules:  Ide.Plugin.Retrie
   other-modules:
@@ -754,7 +754,7 @@ library hls-retrie-plugin
 
 test-suite hls-retrie-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !(flag(retrie) && (!impl(ghc ==9.10.*) || flag(ignore-plugins-ghc-bounds)))
+  if !(flag(retrie) && ((!impl(ghc ==9.10.*) && !impl(ghc >= 10.1)) || flag(ignore-plugins-ghc-bounds)))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-retrie-plugin/test
@@ -1030,13 +1030,13 @@ flag splice
   manual:      True
 
 common splice
-  if flag(splice)
+  if flag(splice) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-splice-plugin
     cpp-options: -Dhls_splice
 
 library hls-splice-plugin
   import:           defaults, pedantic, warnings
-  if !(flag(splice))
+  if !flag(splice) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:
     Ide.Plugin.Splice
@@ -1064,7 +1064,7 @@ library hls-splice-plugin
 
 test-suite hls-splice-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !(flag(splice))
+  if !flag(splice) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-splice-plugin/test
@@ -1085,13 +1085,13 @@ flag alternateNumberFormat
   manual:      True
 
 common alternateNumberFormat
-  if flag(alternateNumberFormat)
+  if flag(alternateNumberFormat) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-alternate-number-format-plugin
     cpp-options: -Dhls_alternateNumberFormat
 
 library hls-alternate-number-format-plugin
   import:           defaults, pedantic, warnings
-  if !flag(alternateNumberFormat)
+  if !flag(alternateNumberFormat) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.AlternateNumberFormat, Ide.Plugin.Conversion
   other-modules:    Ide.Plugin.Literals
@@ -1116,7 +1116,7 @@ library hls-alternate-number-format-plugin
 
 test-suite hls-alternate-number-format-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(alternateNumberFormat)
+  if !flag(alternateNumberFormat) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-alternate-number-format-plugin/test
@@ -1147,13 +1147,13 @@ flag qualifyImportedNames
   manual:      True
 
 common qualifyImportedNames
-  if flag(qualifyImportedNames)
+  if flag(qualifyImportedNames) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-qualify-imported-names-plugin
     cpp-options: -Dhls_qualifyImportedNames
 
 library hls-qualify-imported-names-plugin
   import:           defaults, pedantic, warnings
-  if !flag(qualifyImportedNames)
+  if !flag(qualifyImportedNames) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.QualifyImportedNames
   hs-source-dirs:   plugins/hls-qualify-imported-names-plugin/src
@@ -1174,7 +1174,7 @@ library hls-qualify-imported-names-plugin
 
 test-suite hls-qualify-imported-names-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(qualifyImportedNames)
+  if !flag(qualifyImportedNames) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-qualify-imported-names-plugin/test
@@ -1255,13 +1255,13 @@ flag changeTypeSignature
   manual:      True
 
 common changeTypeSignature
-  if flag(changeTypeSignature)
+  if flag(changeTypeSignature) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-change-type-signature-plugin
     cpp-options: -Dhls_changeTypeSignature
 
 library hls-change-type-signature-plugin
   import:           defaults, pedantic, warnings
-  if !flag(changeTypeSignature)
+  if !flag(changeTypeSignature) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.ChangeTypeSignature
   hs-source-dirs:   plugins/hls-change-type-signature-plugin/src
@@ -1285,7 +1285,7 @@ library hls-change-type-signature-plugin
 
 test-suite hls-change-type-signature-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(changeTypeSignature)
+  if !flag(changeTypeSignature) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-change-type-signature-plugin/test
@@ -1310,13 +1310,13 @@ flag gadt
   manual:      True
 
 common gadt
-  if flag(gadt)
+  if flag(gadt) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-gadt-plugin
     cpp-options: -Dhls_gadt
 
 library hls-gadt-plugin
   import:           defaults, pedantic, warnings
-  if !flag(gadt)
+  if !flag(gadt) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.GADT
   other-modules:    Ide.Plugin.GHC
@@ -1340,7 +1340,7 @@ library hls-gadt-plugin
 
 test-suite hls-gadt-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(gadt)
+  if !flag(gadt) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-gadt-plugin/test
@@ -1361,13 +1361,13 @@ flag explicitFixity
   manual:      True
 
 common explicitFixity
-  if flag(explicitFixity)
+  if flag(explicitFixity) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-explicit-fixity-plugin
     cpp-options: -DexplicitFixity
 
 library hls-explicit-fixity-plugin
   import:           defaults, pedantic, warnings
-  if !flag(explicitFixity)
+  if !flag(explicitFixity) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.ExplicitFixity
   hs-source-dirs:   plugins/hls-explicit-fixity-plugin/src
@@ -1382,7 +1382,7 @@ library hls-explicit-fixity-plugin
 
 test-suite hls-explicit-fixity-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(explicitFixity)
+  if !flag(explicitFixity) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-explicit-fixity-plugin/test
@@ -1403,13 +1403,13 @@ flag explicitFields
   manual:      True
 
 common explicitFields
-  if flag(explicitFields)
+  if flag(explicitFields) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-explicit-record-fields-plugin
     cpp-options: -DexplicitFields
 
 library hls-explicit-record-fields-plugin
   import:           defaults, pedantic, warnings
-  if !flag(explicitFields)
+  if !flag(explicitFields) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.ExplicitFields
   build-depends:
@@ -1431,7 +1431,7 @@ library hls-explicit-record-fields-plugin
 
 test-suite hls-explicit-record-fields-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(explicitFields)
+  if !flag(explicitFields) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-explicit-record-fields-plugin/test
@@ -1453,13 +1453,13 @@ flag overloadedRecordDot
   manual:      True
 
 common overloadedRecordDot
-  if flag(overloadedRecordDot)
+  if flag(overloadedRecordDot) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-overloaded-record-dot-plugin
     cpp-options: -Dhls_overloaded_record_dot
 
 library hls-overloaded-record-dot-plugin
   import:           defaults, pedantic, warnings
-  if !flag(overloadedRecordDot)
+  if !flag(overloadedRecordDot) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.OverloadedRecordDot
   build-depends:
@@ -1478,7 +1478,7 @@ library hls-overloaded-record-dot-plugin
 
 test-suite hls-overloaded-record-dot-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(overloadedRecordDot)
+  if !flag(overloadedRecordDot) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-overloaded-record-dot-plugin/test
@@ -1558,13 +1558,13 @@ flag ormolu
   manual:      True
 
 common ormolu
-  if flag(ormolu)
+  if flag(ormolu) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-ormolu-plugin
     cpp-options: -Dhls_ormolu
 
 library hls-ormolu-plugin
   import:           defaults, pedantic, warnings
-  if !flag(ormolu)
+  if !flag(ormolu) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.Ormolu
   hs-source-dirs:   plugins/hls-ormolu-plugin/src
@@ -1584,7 +1584,7 @@ library hls-ormolu-plugin
 
 test-suite hls-ormolu-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(ormolu)
+  if !flag(ormolu) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-ormolu-plugin/test
@@ -1616,13 +1616,13 @@ flag tilia
   manual:      True
 
 common tilia
-  if flag(tilia) && impl(ghc >= 9.14)
+  if flag(tilia) && impl(ghc >= 9.14) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-tilia-plugin
     cpp-options: -Dhls_tilia
 
 library hls-tilia-plugin
   import:           defaults, pedantic, warnings
-  if !flag(tilia) || impl(ghc < 9.14)
+  if !flag(tilia) || impl(ghc < 9.14) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:  Ide.Plugin.Tilia
   hs-source-dirs:   plugins/hls-tilia-plugin/src
@@ -1644,7 +1644,7 @@ library hls-tilia-plugin
 
 test-suite hls-tilia-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(tilia) || impl(ghc < 9.14)
+  if !flag(tilia) || impl(ghc < 9.14) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-tilia-plugin/test
@@ -1968,13 +1968,13 @@ flag export
   manual:      True
 
 common export
-  if flag(export)
+  if flag(export) && (!impl(ghc >= 10.1) || flag(ignore-plugins-ghc-bounds))
     build-depends: haskell-language-server:hls-export-plugin
     cpp-options: -Dhls_export
 
 library hls-export-plugin
   import: defaults, pedantic, warnings
-  if !flag(export)
+  if !flag(export) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   exposed-modules:
     Ide.Plugin.Export
@@ -2005,7 +2005,7 @@ library hls-export-plugin
 
 test-suite hls-export-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(export)
+  if !flag(export) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-export-plugin/test
@@ -2275,7 +2275,7 @@ executable ghcide-test-preprocessor
   main-is:          Main.hs
   build-depends:    base >=4 && <5
 
-  if !flag(test-exe)
+  if !flag(test-exe) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
     buildable: False
 
 test-suite ghcide-tests
@@ -2384,7 +2384,7 @@ flag ghcide-bench
 
 executable ghcide-bench
     import: defaults
-    if !flag(ghcide-bench)
+    if !flag(ghcide-bench) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
       buildable: False
     build-depends:
         aeson,
@@ -2417,6 +2417,8 @@ executable ghcide-bench
 
 library ghcide-bench-lib
     import: defaults
+    if !flag(ghcide-bench) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
+      buildable: False
     hs-source-dirs: ghcide-bench/src
     ghc-options: -Wall -Wno-name-shadowing
     exposed-modules:
@@ -2453,6 +2455,8 @@ library ghcide-bench-lib
 
 test-suite ghcide-bench-test
     import: defaults
+    if !flag(ghcide-bench) || (impl(ghc >= 10.1) && !flag(ignore-plugins-ghc-bounds))
+      buildable: False
     type: exitcode-stdio-1.0
     build-tool-depends:
         ghcide:ghcide,

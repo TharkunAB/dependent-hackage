@@ -1,0 +1,13 @@
+diff --git a/crypton.cabal b/crypton.cabal
+index 8c84ca6..4ddffad 100644
+--- a/crypton.cabal
++++ b/crypton.cabal
+@@ -353,7 +353,7 @@ library
+     -- the curve and field code compile to no conditional jumps at either
+     -- level, and what -O3 adds in cbits/crypton_powm.c is loop control over
+     -- limb counts, which are public.
+-    cc-options:       -std=gnu99 -O3
++    cc-options:       -std=gnu11 -O3
+     c-sources:
+         cbits/curve25519/x25519.c
+         cbits/crypton_modinv.c

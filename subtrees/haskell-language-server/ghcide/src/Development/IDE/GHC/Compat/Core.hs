@@ -103,9 +103,18 @@ module Development.IDE.GHC.Compat.Core (
     -- * Var
     Type (
       TyCoRep.TyVarTy,
+#if MIN_VERSION_ghc(9,15,0)
+      TyCoRep.TermAppTy,
+      TyCoRep.TermVarTy,
+      TyCoRep.DepFunTy,
+      TyCoRep.ExistsTy,
+      TyCoRep.DepDictTy,
+      TyCoRep.ClassAppTy,
+#else
+      TyCoRep.ForAllTy,
+#endif
       TyCoRep.AppTy,
       TyCoRep.TyConApp,
-      TyCoRep.ForAllTy,
       -- Omitted on purpose
       -- pattern Synonym right below it
       -- TyCoRep.FunTy,
@@ -113,6 +122,9 @@ module Development.IDE.GHC.Compat.Core (
       TyCoRep.CastTy,
       TyCoRep.CoercionTy
       ),
+#if MIN_VERSION_ghc(9,15,0)
+    pattern ForAllTy,
+#endif
     pattern FunTy,
     pattern ConPatIn,
     conPatDetails,
@@ -125,7 +137,9 @@ module Development.IDE.GHC.Compat.Core (
     -- * Ways
     Way,
     wayGeneralFlags,
+#if !MIN_VERSION_ghc(10,1,0)
     wayUnsetGeneralFlags,
+#endif
     -- * AvailInfo
     Avail.AvailInfo,
     pattern AvailName,
@@ -170,7 +184,12 @@ module Development.IDE.GHC.Compat.Core (
     typecheckIface,
     Development.IDE.GHC.Compat.Core.mkIfaceTc,
     Development.IDE.GHC.Compat.Core.mkBootModDetailsTc,
+#if MIN_VERSION_ghc(10,1,0)
+    GHC.hscTidy,
+    initTcWithGbl,
+#else
     Development.IDE.GHC.Compat.Core.initTidyOpts,
+#endif
     driverNoStop,
     tidyProgram,
     ImportedModsVal(..),
@@ -187,11 +206,21 @@ module Development.IDE.GHC.Compat.Core (
     unLocA,
     LocatedAn,
     GHC.LocatedA,
+#if MIN_VERSION_ghc(10,1,0)
+    type AnnListItem,
+    pattern AnnListItem,
+#else
     GHC.AnnListItem(..),
+#endif
     GHC.NameAnn(..),
     SrcLoc.RealLocated,
     SrcLoc.GenLocated(..),
+#if MIN_VERSION_ghc(9,15,0)
+    SrcLoc.SrcSpan,
+    pattern UnhelpfulSpan,
+#else
     SrcLoc.SrcSpan(SrcLoc.UnhelpfulSpan),
+#endif
     SrcLoc.RealSrcSpan,
     pattern RealSrcSpan,
     SrcLoc.RealSrcLoc,
@@ -293,10 +322,19 @@ module Development.IDE.GHC.Compat.Core (
     gre_par,
     collectHsBindsBinders,
     -- * Util Module re-exports
+#if MIN_VERSION_ghc(9,15,0)
+    module GHC.Builtin.KnownKeys,
+    module GHC.Builtin.KnownOccs,
+    module GHC.Builtin.Modules,
+    module GHC.Builtin.WiredIn.Ids,
+    module GHC.Builtin.WiredIn.Prim,
+    module GHC.Builtin.WiredIn.Types,
+#else
     module GHC.Builtin.Names,
     module GHC.Builtin.Types,
     module GHC.Builtin.Types.Prim,
     module GHC.Builtin.Utils,
+#endif
     module GHC.Core.Class,
     module GHC.Core.Coercion,
     module GHC.Core.ConLike,
@@ -358,6 +396,11 @@ module Development.IDE.GHC.Compat.Core (
     module GHC.Types.Unique.Supply,
     module GHC.Types.Var,
     module GHC.Unit.Module,
+#if MIN_VERSION_ghc(9,15,0)
+    hsModuleName,
+    toHsModuleName,
+    isInvisibleDepFunFlag,
+#endif
     module GHC.Unit.Module.Graph,
     -- * Syntax re-exports
     module GHC.Hs,
@@ -399,10 +442,19 @@ import qualified GHC
 -- (until the CPP extension is actually needed).
 import           GHC.LanguageExtensions.Type hiding (Cpp)
 
+#if MIN_VERSION_ghc(9,15,0)
+import           GHC.Builtin.KnownKeys       hiding (Unique)
+import           GHC.Builtin.KnownOccs
+import           GHC.Builtin.Modules
+import           GHC.Builtin.WiredIn.Ids
+import           GHC.Builtin.WiredIn.Prim
+import           GHC.Builtin.WiredIn.Types
+#else
 import           GHC.Builtin.Names           hiding (Unique, printName)
 import           GHC.Builtin.Types
 import           GHC.Builtin.Types.Prim
 import           GHC.Builtin.Utils
+#endif
 import           GHC.Core                    (CoreProgram)
 import           GHC.Core.Class
 import           GHC.Core.Coercion
@@ -464,19 +516,31 @@ import           GHC.Types.Name.Env
 import           GHC.Types.Name.Reader       hiding (GRE, gre_imp, gre_lcl,
                                               gre_name, gre_par)
 import qualified GHC.Types.Name.Reader       as RdrName
+#if MIN_VERSION_ghc(9,15,0)
+import           GHC.Types.SrcLoc            (BufPos, BufSpan,
+                                              SrcLoc (UnhelpfulLoc), SrcSpan)
+#else
 import           GHC.Types.SrcLoc            (BufPos, BufSpan,
                                               SrcLoc (UnhelpfulLoc),
                                               SrcSpan (UnhelpfulSpan))
+#endif
 import qualified GHC.Types.SrcLoc            as SrcLoc
 import           GHC.Types.Unique.FM
 import           GHC.Types.Unique.Supply
 import           GHC.Types.Var               (Var (varName), setTyVarUnique,
-                                              setVarUnique)
+                                              setVarUnique
+#if MIN_VERSION_ghc(9,15,0)
+                                             , isInvisibleDepFunFlag
+#endif
+                                             )
 
 import qualified GHC.Types.Var               as TypesVar
 import           GHC.Unit.Info               (PackageName (..))
 import           GHC.Unit.Module             hiding (ModLocation (..), UnitId,
                                               moduleUnit, toUnitId)
+#if MIN_VERSION_ghc(9,15,0)
+import           GHC.Unit.Module.Name        (hsModuleName, toHsModuleName)
+#endif
 import qualified GHC.Unit.Module             as Module
 import           GHC.Unit.State              (ModuleOrigin (..))
 import           GHC.Utils.Error             (Severity (..), emptyMessages)
@@ -586,9 +650,24 @@ mkHomeModLocation df mn f = pure $ GHC.mkHomeModLocation (GHC.initFinderOpts df)
 #endif
 
 pattern RealSrcSpan :: SrcLoc.RealSrcSpan -> Maybe BufSpan -> SrcLoc.SrcSpan
+#if MIN_VERSION_ghc(9,15,0)
+pattern RealSrcSpan x y <- ((\case
+  SrcLoc.RealSrcSpan r Strict.Nothing -> Just (r, Nothing)
+  SrcLoc.RealSrcSpan r (Strict.Just a) -> Just (r, Just a)
+  SrcLoc.GeneratedSrcSpan (SrcLoc.OrigSpan r) -> Just (r, Nothing)
+  _ -> Nothing) -> Just (x, y)) where
+  RealSrcSpan x y = SrcLoc.RealSrcSpan x (case y of Nothing -> Strict.Nothing; Just a -> Strict.Just a)
 
+pattern UnhelpfulSpan :: SrcLoc.UnhelpfulSpanReason -> SrcLoc.SrcSpan
+pattern UnhelpfulSpan r <- ((\case
+  SrcLoc.UnhelpfulSpan reason -> Just reason
+  SrcLoc.GeneratedSrcSpan SrcLoc.UnhelpfulGenerated -> Just SrcLoc.UnhelpfulNoLocationInfo
+  _ -> Nothing) -> Just r) where
+  UnhelpfulSpan r = SrcLoc.UnhelpfulSpan r
+#else
 pattern RealSrcSpan x y <- SrcLoc.RealSrcSpan x ((\case Strict.Nothing -> Nothing; Strict.Just a -> Just a) -> y) where
   RealSrcSpan x y = SrcLoc.RealSrcSpan x (case y of Nothing -> Strict.Nothing; Just a -> Strict.Just a)
+#endif
 
 {-# COMPLETE RealSrcSpan, UnhelpfulSpan #-}
 
@@ -633,6 +712,11 @@ pattern ExposePackage s a mr <- DynFlags.ExposePackage s a _ mr
 pattern ExposePackage s a mr = DynFlags.ExposePackage s a mr
 #endif
 
+#if MIN_VERSION_ghc(9,15,0)
+pattern ForAllTy :: ForAllTyBinder -> Type -> Type
+pattern ForAllTy b t <- TyCoRep.ForAllTy _ b t
+#endif
+
 isVisibleFunArg :: Development.IDE.GHC.Compat.Core.FunTyFlag -> Bool
 isVisibleFunArg = TypesVar.isVisibleFunArg
 type FunTyFlag = TypesVar.FunTyFlag
@@ -671,7 +755,11 @@ pattern L l a <- GHC.L (getLoc -> l) a
 
 -- This is from the old api, but it still simplifies
 pattern ConPatIn :: SrcLoc.Located (ConLikeP GhcPs) -> HsConPatDetails GhcPs -> Pat GhcPs
-#if MIN_VERSION_ghc(9,9,0)
+#if MIN_VERSION_ghc(10,1,0)
+pattern ConPatIn con args <- ConPat _ (L _ (SrcLoc.noLoc -> con)) args
+  where
+    ConPatIn con args = ConPat noExtField (GHC.noLocA $ SrcLoc.unLoc con) args
+#elif MIN_VERSION_ghc(9,9,0)
 pattern ConPatIn con args <- ConPat _ (L _ (SrcLoc.noLoc -> con)) args
   where
     ConPatIn con args = ConPat GHC.noAnn (GHC.noLocA $ SrcLoc.unLoc con) args
@@ -696,21 +784,61 @@ initObjLinker env =
 
 loadDLL :: HscEnv -> String -> IO (Maybe String)
 loadDLL env str = do
+#if MIN_VERSION_ghc(10,1,0)
+    res <- GHCi.loadDLLs (GHCi.hscInterp env) [str]
+    pure $
+      case res of
+        Left err_msg -> Just err_msg
+        Right _      -> Nothing
+#elif MIN_VERSION_ghc(9,11,0) || (MIN_VERSION_ghc(9, 8, 3) && !MIN_VERSION_ghc(9, 9, 0)) || (MIN_VERSION_ghc(9, 10, 2) && !MIN_VERSION_ghc(9, 11, 0))
     res <- GHCi.loadDLL (GHCi.hscInterp env) str
-#if MIN_VERSION_ghc(9,11,0) || (MIN_VERSION_ghc(9, 8, 3) && !MIN_VERSION_ghc(9, 9, 0)) || (MIN_VERSION_ghc(9, 10, 2) && !MIN_VERSION_ghc(9, 11, 0))
     pure $
       case res of
         Left err_msg -> Just err_msg
         Right _      -> Nothing
 #else
+    res <- GHCi.loadDLL (GHCi.hscInterp env) str
     pure res
 #endif
 
+#if MIN_VERSION_ghc(10,1,0)
+wayUnsetGeneralFlags :: a -> Way -> [GeneralFlag]
+wayUnsetGeneralFlags _ _ = []
+
+#if MIN_VERSION_ghc(10,1,0)
+type AnnListItem = [GHC.TrailingAnn]
+
+pattern AnnListItem :: [GHC.TrailingAnn] -> AnnListItem
+pattern AnnListItem as = as
+{-# COMPLETE AnnListItem #-}
+
+justBytecode :: Linkable -> HomeModLinkable
+justBytecode lm =
+  case [ mbc | DotGBC mbc <- toList (linkableParts lm) ] of
+    (mbc : _) -> HomeModLinkable (Just (Linkable (linkableTime lm) (linkableModule lm) mbc)) Nothing
+    []        -> emptyHomeModInfoLinkable
+
+justObjects :: Linkable -> HomeModLinkable
+justObjects lm = HomeModLinkable Nothing (Just lm)
+
+initTcWithGbl hsc_env gbl_env loc do_this =
+  initTc NoTcMPlugins hsc_env HsSrcFile False (tcg_mod gbl_env) loc (setGblEnv gbl_env do_this)
+#endif
+
+#endif
+
 unload :: HscEnv -> [Linkable] -> IO ()
+#if MIN_VERSION_ghc(10,1,0)
+unload hsc_env _linkables =
+  Linker.unload
+    (GHCi.hscInterp hsc_env)
+    hsc_env
+#else
 unload hsc_env linkables =
   Linker.unload
     (GHCi.hscInterp hsc_env)
     hsc_env linkables
+#endif
 
 
 isSubspanOfA :: LocatedAn la a -> LocatedAn lb b -> Bool
@@ -744,16 +872,22 @@ makeSimpleDetails hsc_env =
 
 mkIfaceTc :: HscEnv -> GHC.SafeHaskellMode -> ModDetails -> ModSummary -> Maybe CoreProgram -> TcGblEnv -> IO ModIface
 mkIfaceTc hscEnv shm md _ms _mcp =
+#if MIN_VERSION_ghc(10,1,0)
+  GHC.mkIfaceTc hscEnv shm md _ms _mcp Nothing
+#else
   GHC.mkIfaceTc hscEnv shm md _ms _mcp -- mcp::Maybe CoreProgram is only used in GHC >= 9.6
+#endif
 
 mkBootModDetailsTc :: HscEnv -> TcGblEnv -> IO ModDetails
 mkBootModDetailsTc session = GHC.mkBootModDetailsTc
           (hsc_logger session)
 
 
+#if !MIN_VERSION_ghc(10,1,0)
 initTidyOpts :: HscEnv -> IO TidyOpts
 initTidyOpts =
   GHC.initTidyOpts
+#endif
 
 driverNoStop :: StopPhase
 driverNoStop = NoStop
@@ -761,7 +895,11 @@ driverNoStop = NoStop
 groupOrigin :: MatchGroup GhcRn body -> Origin
 mapLoc :: (a -> b) -> SrcLoc.GenLocated l a -> SrcLoc.GenLocated l b
 mapLoc = fmap
+#if MIN_VERSION_ghc(10,1,0)
+groupOrigin = fst . mg_ext
+#else
 groupOrigin = mg_ext
+#endif
 
 mkSimpleTarget :: DynFlags -> FilePath -> Target
 mkSimpleTarget df fp = Target (TargetFile fp Nothing) True (homeUnitId_ df) Nothing

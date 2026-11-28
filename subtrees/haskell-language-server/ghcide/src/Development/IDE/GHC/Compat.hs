@@ -258,11 +258,19 @@ myCoreToStg :: Logger -> DynFlags -> InteractiveContext
 myCoreToStg logger dflags ictxt
             for_bytecode
             this_mod ml prepd_binds = do
+#if MIN_VERSION_ghc(10,1,0)
+    (stg_binds, denv, cost_centre_info)
+         <- {-# SCC "Core2Stg" #-}
+            coreToStg
+              (initCoreToStgOpts dflags)
+              this_mod ml prepd_binds
+#else
     let (stg_binds, denv, cost_centre_info)
          = {-# SCC "Core2Stg" #-}
            coreToStg
              (initCoreToStgOpts dflags)
              this_mod ml prepd_binds
+#endif
 
 #if MIN_VERSION_ghc(9,8,0)
     (unzip -> (stg_binds2,_),_)
@@ -438,13 +446,16 @@ data GhcVersion
   | GHC910
   | GHC912
   | GHC914
+  | GHC101
   deriving (Eq, Ord, Show, Enum)
 
 ghcVersionStr :: String
 ghcVersionStr = VERSION_ghc
 
 ghcVersion :: GhcVersion
-#if MIN_VERSION_GLASGOW_HASKELL(9,14,0,0)
+#if MIN_VERSION_GLASGOW_HASKELL(10,1,0,0)
+ghcVersion = GHC101
+#elif MIN_VERSION_GLASGOW_HASKELL(9,14,0,0)
 ghcVersion = GHC914
 #elif MIN_VERSION_GLASGOW_HASKELL(9,12,0,0)
 ghcVersion = GHC912

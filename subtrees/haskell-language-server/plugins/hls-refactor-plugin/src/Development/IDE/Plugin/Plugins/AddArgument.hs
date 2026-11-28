@@ -50,7 +50,9 @@ import           Language.Haskell.GHC.ExactPrint           (d1, setEntryDP)
 import           GHC.Parser.Annotation                     (EpToken (..))
 #endif
 
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+type HsArrow pass = HsModifiedFunArr pass
+#elif MIN_VERSION_ghc(9,13,0)
 -- HsArrow was renamed to HsMultAnn in GHC 9.13
 type HsArrow pass = HsMultAnn pass
 #endif
@@ -192,7 +194,23 @@ hsTypeFromFunTypeAsList (args, res) =
 addTyHoleToTySigArg :: Int -> LHsSigType GhcPs -> LHsSigType GhcPs
 addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
     let (args, res) = hsTypeToFunTypeAsList lsigTy
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+        wildCardAnn = noAnnSrcSpanDP1
+        newArg =
+          ( noAnn
+          , noExtField
+          , HsModifiedFunArr noExtField [] (HsStandardArr (EpArrow (EpUniTok d1 NormalSyntax)))
+          , L wildCardAnn $ HsWildCardTy (HoleVar (L noAnn unnamedHoleRdrName))
+          )
+#elif MIN_VERSION_ghc(9,15,0)
+        wildCardAnn = noAnnSrcSpanDP1
+        newArg =
+          ( noAnn
+          , noExtField
+          , HsUnannotated (EpArrow (EpUniTok d1 NormalSyntax))
+          , L wildCardAnn $ HsWildCardTy (HoleVar (L noAnn unnamedHoleRdrName))
+          )
+#elif MIN_VERSION_ghc(9,13,0)
         wildCardAnn = noAnnSrcSpanDP1
         newArg =
           ( noAnn

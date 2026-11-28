@@ -46,10 +46,17 @@ updateHscEnvEq oldHscEnvEq newHscEnv = do
 newHscEnvEq :: NormalizedFilePath -> HscEnv -> IO HscEnvEq
 newHscEnvEq envRepresentative hscEnv' = do
 
+#if MIN_VERSION_ghc(10,1,0)
+    let hscEnv = hscEnv'
+               { hsc_FC = (hsc_FC hscEnv')
+                        { flushFinderCaches = throwIO $ Exc.ErrorCall "flushFinderCaches: GHC should never call flushFinderCaches outside the driver"
+                        , lookupFileCache = \fp -> throwIO $ Exc.ErrorCall ("lookupFileCache: Called without using setFileCacheHook for target: " ++ fp)
+                        }
+               }
+#elif MIN_VERSION_ghc(9,11,0)
     mod_cache <- newIORef emptyInstalledModuleEnv
     -- This finder cache is for things which are outside of things which are tracked
     -- by HLS. For example, non-home modules, dependent object files etc
-#if MIN_VERSION_ghc(9,11,0)
     let hscEnv = hscEnv'
                { hsc_FC = FinderCache
                         { flushFinderCaches = \_ -> throwIO $ Exc.ErrorCall "flushFinderCaches: GHC should never call flushFinderCaches outside the driver"

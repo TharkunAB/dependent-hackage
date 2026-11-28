@@ -42,7 +42,7 @@ data ExportsMap = ExportsMap
     }
 
 instance NFData ExportsMap where
-  rnf (ExportsMap a b) = nonDetFoldOccEnv (\c d -> rnf c `seq` d) (seqEltsUFM rnf b) a
+  rnf (ExportsMap a b) = nonDetFoldOccEnv (\c d -> rnf c `seq` d) (nonDetFoldUFM (\c d -> rnf c `seq` d) () b) a
 
 instance Show ExportsMap where
   show (ExportsMap occs mods) =

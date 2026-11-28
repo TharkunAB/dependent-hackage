@@ -76,7 +76,11 @@ documentSymbolForDecl (L (locA -> (RealSrcSpan l _)) (TyClD _ FamDecl { tcdFam =
     , _detail = Just $ printOutputable fdInfo
     , _kind   = SymbolKind_Function
     }
+#if MIN_VERSION_ghc(10,1,0)
+documentSymbolForDecl (L (locA -> (RealSrcSpan l _)) (TyClD _ ClassDecl { tcdLName = L _ name, tcdDecls, tcdTyVars }))
+#else
 documentSymbolForDecl (L (locA -> (RealSrcSpan l _)) (TyClD _ ClassDecl { tcdLName = L _ name, tcdSigs, tcdTyVars }))
+#endif
   = Just (defDocumentSymbol l :: DocumentSymbol)
     { _name     = printOutputable name
                     <> (case printOutputable tcdTyVars of
@@ -92,7 +96,11 @@ documentSymbolForDecl (L (locA -> (RealSrcSpan l _)) (TyClD _ ClassDecl { tcdLNa
             , _kind           = SymbolKind_Method
             , _selectionRange = realSrcSpanToRange l''
             }
+#if MIN_VERSION_ghc(10,1,0)
+        | L (locA -> (RealSrcSpan l' _)) (SigD _ (ClassOpSig _ False names _)) <- tcdDecls
+#else
         | L (locA -> (RealSrcSpan l' _))  (ClassOpSig _ False names _) <- tcdSigs
+#endif
         , L (locA -> (RealSrcSpan l'' _)) n                            <- names
         ]
     }
@@ -244,7 +252,11 @@ hsConDeclsBinders cons
 
     get_flds_h98 :: HsConDeclH98Details GhcPs
                  -> [LFieldOcc GhcPs]
+#if MIN_VERSION_ghc(10,1,0)
+    get_flds_h98 (RecCon _ flds) = get_flds (reLoc flds)
+#else
     get_flds_h98 (RecCon flds) = get_flds (reLoc flds)
+#endif
     get_flds_h98 _             = []
 
     get_flds_gadt :: HsConDeclGADTDetails GhcPs

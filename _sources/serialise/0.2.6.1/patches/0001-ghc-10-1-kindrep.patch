@@ -1,0 +1,140 @@
+diff --git a/serialise.cabal b/serialise.cabal
+index 94c869b..cda5eca 100644
+--- a/serialise.cabal
++++ b/serialise.cabal
+@@ -72,12 +72,12 @@ library
+     Codec.Serialise.Internal.GeneralisedUTF8
+ 
+   build-depends:
+-    base                    >= 4.11    && < 4.22,
++    base                    >= 4.11    && < 4.24,
+     array                   >= 0.4     && < 0.6,
+     bytestring              >= 0.10.4  && < 0.13,
+     cborg                   == 0.2.*,
+-    containers              >= 0.5     && < 0.8,
+-    ghc-prim                >= 0.3.1.0 && < 0.14,
++    containers              >= 0.5     && < 0.9,
++    ghc-prim                >= 0.3.1.0 && < 0.15,
+     half                    >= 0.2.2.3 && < 0.4,
+     hashable                >= 1.2     && < 2.0,
+     primitive               >= 0.5     && < 0.10,
+@@ -89,7 +89,7 @@ library
+ 
+   if flag(newtime15)
+     build-depends:
+-      time                  >= 1.5     && < 1.15
++      time                  >= 1.5     && < 1.16
+   else
+     build-depends:
+       time                  >= 1.4     && < 1.6,
+@@ -127,13 +127,13 @@ test-suite tests
+     Tests.GeneralisedUTF8
+ 
+   build-depends:
+-    base                    >= 4.11    && < 4.22,
++    base                    >= 4.11    && < 4.24,
+     bytestring              >= 0.10.4  && < 0.13,
+     directory               >= 1.0     && < 1.4,
+     filepath                >= 1.0     && < 1.6,
+     text                    >= 1.1     && < 2.2,
+-    time                    >= 1.4     && < 1.15,
+-    containers              >= 0.5     && < 0.8,
++    time                    >= 1.4     && < 1.16,
++    containers              >= 0.5     && < 0.9,
+     unordered-containers    >= 0.2     && < 0.3,
+     primitive               >= 0.5     && < 0.10,
+     cborg,
+@@ -164,7 +164,7 @@ benchmark instances
+     Instances.Time
+ 
+   build-depends:
+-    base                    >= 4.11    && < 4.22,
++    base                    >= 4.11    && < 4.24,
+     binary                  >= 0.7     && < 0.11,
+     bytestring              >= 0.10.4  && < 0.13,
+     vector                  >= 0.10    && < 0.14,
+@@ -176,7 +176,7 @@ benchmark instances
+ 
+   if flag(newtime15)
+     build-depends:
+-      time                  >= 1.5     && < 1.15
++      time                  >= 1.5     && < 1.16
+   else
+     build-depends:
+       time                  >= 1.4     && < 1.5,
+@@ -208,10 +208,10 @@ benchmark micro
+     SimpleVersus
+ 
+   build-depends:
+-    base                    >= 4.11    && < 4.22,
++    base                    >= 4.11    && < 4.24,
+     binary                  >= 0.7     && < 0.11,
+     bytestring              >= 0.10.4  && < 0.13,
+-    ghc-prim                >= 0.3.1.0 && < 0.14,
++    ghc-prim                >= 0.3.1.0 && < 0.15,
+     vector                  >= 0.10    && < 0.14,
+     cborg,
+     serialise,
+@@ -254,12 +254,12 @@ benchmark versus
+     Macro.CBOR
+ 
+   build-depends:
+-    base                    >= 4.11    && < 4.22,
++    base                    >= 4.11    && < 4.24,
+     array                   >= 0.4     && < 0.6,
+     binary                  >= 0.7     && < 0.11,
+     bytestring              >= 0.10.4  && < 0.13,
+     directory               >= 1.0     && < 1.4,
+-    ghc-prim                >= 0.3.1.0 && < 0.14,
++    ghc-prim                >= 0.3.1.0 && < 0.15,
+     fail                    >= 4.9.0.0 && < 4.10,
+     text                    >= 1.1     && < 2.2,
+     vector                  >= 0.10    && < 0.14,
+@@ -267,7 +267,7 @@ benchmark versus
+     serialise,
+ 
+     filepath                >= 1.0     && < 1.6,
+-    containers              >= 0.5     && < 0.8,
++    containers              >= 0.5     && < 0.9,
+     deepseq                 >= 1.0     && < 1.6,
+     aeson                   >= 0.7     && < 2.3,
+     cereal                  >= 0.5.2.0 && < 0.6,
+@@ -281,7 +281,7 @@ benchmark versus
+ 
+   if flag(newtime15)
+     build-depends:
+-      time                  >= 1.5     && < 1.15
++      time                  >= 1.5     && < 1.16
+   else
+     build-depends:
+       time                  >= 1.4     && < 1.5,
+diff --git a/src/Codec/Serialise/Class.hs b/src/Codec/Serialise/Class.hs
+index a9b000d..2093c1e 100644
+--- a/src/Codec/Serialise/Class.hs
++++ b/src/Codec/Serialise/Class.hs
+@@ -1269,7 +1269,12 @@ instance Serialise KindRep where
+       KindRepVar bndr       -> encodeListLen 2 <> encodeWord 1 <> encode bndr
+       KindRepApp a b        -> encodeListLen 3 <> encodeWord 2 <> encode a <> encode b
+       KindRepFun a b        -> encodeListLen 3 <> encodeWord 3 <> encode a <> encode b
++#if MIN_VERSION_base(4,23,0)
++      KindRepType           -> encodeListLen 1 <> encodeWord 6
++      KindRepConstraint     -> encodeListLen 1 <> encodeWord 7
++#else
+       KindRepTYPE r         -> encodeListLen 2 <> encodeWord 4 <> encode r
++#endif
+       KindRepTypeLit sort r -> encodeListLen 3 <> encodeWord 5 <> encode sort <> encode r
+ 
+   decode = do
+@@ -1280,7 +1285,12 @@ instance Serialise KindRep where
+       1 | len == 2 -> KindRepVar <$> decode
+       2 | len == 3 -> KindRepApp <$> decode <*> decode
+       3 | len == 3 -> KindRepFun <$> decode <*> decode
++#if MIN_VERSION_base(4,23,0)
++      6 | len == 1 -> pure KindRepType
++      7 | len == 1 -> pure KindRepConstraint
++#else
+       4 | len == 2 -> KindRepTYPE <$> decode
++#endif
+       5 | len == 3 -> KindRepTypeLit <$> decode <*> decode
+       _            -> fail "Data.Serialise.Binary.CBOR.getKindRep: invalid tag"
+ 

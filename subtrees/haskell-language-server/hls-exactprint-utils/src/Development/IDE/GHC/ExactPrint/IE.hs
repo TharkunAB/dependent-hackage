@@ -20,7 +20,10 @@ import           GHC                                       (DeltaPos (..),
                                                             LocatedN)
 import           Language.Haskell.GHC.ExactPrint           (addComma,
                                                             setEntryDP)
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(9,15,0)
+import           GHC                                       (EpToken (..),
+                                                            noEpTok)
+#elif MIN_VERSION_ghc(9,11,0)
 import           GHC                                       (EpToken (..))
 #elif MIN_VERSION_ghc(9,9,0)
 import           GHC                                       (AddEpAnn (..))
@@ -47,7 +50,9 @@ ieVar w =
 mkTypeWithIE :: RdrName -> NonEmpty RdrName -> LIE GhcPs
 mkTypeWithIE parent ctors =
   reLocA $ L noSrcSpan $ IEThingWith
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(9,15,0)
+    (Nothing, (EpTok (epl 1), noEpTok, noEpTok, EpTok (epl 0)))
+#elif MIN_VERSION_ghc(9,11,0)
     (Nothing, (EpTok (epl 1), NoEpTok, NoEpTok, EpTok (epl 0)))
 #elif MIN_VERSION_ghc(9,9,0)
     (Nothing, [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)])

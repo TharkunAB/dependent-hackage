@@ -1,5 +1,8 @@
-{-# LANGUAGE GADTs        #-}
-{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE CPP               #-}
+{-# LANGUAGE DataKinds         #-}
+{-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE GADTs             #-}
+{-# LANGUAGE TypeFamilies      #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
 -- | This module hosts various abstractions and utility functions to work with ghc-exactprint.
@@ -113,7 +116,9 @@ import           GHC                                     (
 #if !MIN_VERSION_ghc(9,11,0)
                                                           Anchor,
 #endif
+#if !MIN_VERSION_ghc(10,1,0)
                                                           AnnContext (..),
+#endif
                                                           EpAnn (..),
                                                           EpaLocation,
                                                           EpaLocation' (..),
@@ -523,7 +528,11 @@ modifySigWithM ::
 modifySigWithM queryId f a = do
   let modifyMatchingSigD :: [LHsDecl GhcPs] -> TransformT m (DL.DList (LHsDecl GhcPs))
       modifyMatchingSigD [] = pure DL.empty
+#if MIN_VERSION_ghc(10,1,0)
+      modifyMatchingSigD (ldecl@(L annSigD (SigD xsig (TypeSig xTypeSig sigMods ids (HsWC xHsWc lHsSig)))) : rest)
+#else
       modifyMatchingSigD (ldecl@(L annSigD (SigD xsig (TypeSig xTypeSig ids (HsWC xHsWc lHsSig)))) : rest)
+#endif
         | queryId `elem` (unLoc <$> ids) = do
             let newSig = f lHsSig
             -- If this signature update caused no change, then we don't need to split up multi-signatures
@@ -533,7 +542,11 @@ modifySigWithM queryId f a = do
                 ([L annMatchedId matchedId], otherIds) ->
                   let matchedId' = L (setAnchor genAnchor0 $ removeTrailingAnns annMatchedId) matchedId
                       matchedIdSig =
+#if MIN_VERSION_ghc(10,1,0)
+                        let sig' = SigD xsig (TypeSig xTypeSig sigMods [matchedId'] (HsWC xHsWc newSig))
+#else
                         let sig' = SigD xsig (TypeSig xTypeSig [matchedId'] (HsWC xHsWc newSig))
+#endif
                             epAnn = bool (noAnnSrcSpanDP
 #if !MIN_VERSION_ghc(9,9,0)
                                             generatedSrcSpan
@@ -558,7 +571,11 @@ modifySigWithM queryId f a = do
                               ids' = L (SrcSpanAnn epAnn' span) id1:ids
 #endif
                               ids'' = ids' & _last %~ first removeTrailingAnns
+#if MIN_VERSION_ghc(10,1,0)
+                            in L annSigD (SigD xsig (TypeSig xTypeSig sigMods ids'' (HsWC xHsWc lHsSig)))
+#else
                             in L annSigD (SigD xsig (TypeSig xTypeSig ids'' (HsWC xHsWc lHsSig)))
+#endif
                           ]
                   in pure $ DL.fromList otherSig <> DL.singleton matchedIdSig <> DL.fromList rest
                 _ -> error "multiple ids matched"
@@ -759,6 +776,17 @@ parenthesize = parenthesizeHsExpr appPrec
 eqSrcSpan :: SrcSpan -> SrcSpan -> Bool
 eqSrcSpan l r = leftmost_smallest l r == EQ
 
+#if MIN_VERSION_ghc(10,1,0)
+addParensToCtxt :: Maybe EpaLocation -> ([EpToken "("], [EpToken ")"]) -> ([EpToken "("], [EpToken ")"])
+addParensToCtxt close_dp = addOpen . addClose
+  where
+      addOpen ([], cs) = ([EpTok (epl 0)], cs)
+      addOpen other    = other
+      addClose (os, cs)
+        | Just c <- close_dp = (os, [EpTok c])
+        | null cs            = (os, [EpTok (epl 0)])
+        | otherwise          = (os, cs)
+#else
 addParensToCtxt :: Maybe EpaLocation -> AnnContext -> AnnContext
 addParensToCtxt close_dp = addOpen . addClose
   where
@@ -777,6 +805,7 @@ addParensToCtxt close_dp = addOpen . addClose
         | AnnContext{ac_close = []} <- it = it{ac_close = [epl 0]}
 #endif
         | otherwise = it
+#endif
 
 epAnn :: SrcSpan -> ann -> EpAnn ann
 epAnn srcSpan anns = EpAnn (spanAsAnchor srcSpan) anns emptyComments

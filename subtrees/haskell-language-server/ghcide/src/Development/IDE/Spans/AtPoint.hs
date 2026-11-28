@@ -308,7 +308,7 @@ atPoint opts@IdeOptions{} shakeExtras@ShakeExtras{ withHieDb, hiedbWriter } har@
         names :: [(Identifier, IdentifierDetails hietype)]
         names = sortOn (any isEvidenceUse . identInfo . snd) $ M.assocs $ nodeIdentifiers info
 
-        prettyName :: M.Map Name Location -> (Either ModuleName Name, IdentifierDetails hietype) -> IO T.Text
+        prettyName :: M.Map Name Location -> (Identifier, IdentifierDetails hietype) -> IO T.Text
         prettyName locationsMap (Right n, dets)
           -- We want to print evidence variable using a readable tree structure.
           -- Evidence variables contain information why a particular instance or
@@ -343,7 +343,11 @@ atPoint opts@IdeOptions{} shakeExtras@ShakeExtras{ withHieDb, hiedbWriter } har@
                 pretty (Just define) Nothing = Just $ define <> "\n"
                 pretty Nothing (Just pkgName) = Just $ pkgName <> "\n"
                 pretty (Just define) (Just pkgName) = Just $ define <> " " <> pkgName <> "\n"
+#if MIN_VERSION_ghc(9,15,0)
+        prettyName _locationsMap (Left m,_) = prettyImportedModule (hsModuleName m)
+#else
         prettyName _locationsMap (Left m,_) = prettyImportedModule m
+#endif
 
         prettyPackageName :: Name -> Maybe T.Text
         prettyPackageName n = do
@@ -537,10 +541,19 @@ typeLocationsAtPoint withHieDb lookupModule _ideOptions pos (HAR _ ast _ _ hieKi
             where ni = nodeInfo' x
           getTypes' ts' = flip concatMap (unfold ts') $ \case
             HTyVarTy n -> [n]
-            HAppTy a (HieArgs xs) -> getTypes' (a : map snd xs)
-            HTyConApp tc (HieArgs xs) -> ifaceTyConName tc : getTypes' (map snd xs)
+#if MIN_VERSION_ghc(9,15,0)
+            HTermVarTy n -> [n]
+            HTermAppTy n a -> n : getTypes' [a]
+            HDepFunTy _ (mult, _bndr, arg) res -> getTypes' [mult, arg, res]
+            HForAllTy ma ((_bndr, k), _) a -> getTypes' [ma, k, a]
+            HExistsTy _ (_bndr, k) a -> getTypes' [k, a]
+            HFunTy ma a b c -> getTypes' [ma, a, b, c]
+#else
             HForAllTy _ a -> getTypes' [a]
             HFunTy a b c -> getTypes' [a,b,c]
+#endif
+            HAppTy a (HieArgs xs) -> getTypes' (a : map snd xs)
+            HTyConApp tc (HieArgs xs) -> ifaceTyConName tc : getTypes' (map snd xs)
             HQualTy a b -> getTypes' [a,b]
             HCastTy a -> getTypes' [a]
             _ -> []
@@ -553,9 +566,17 @@ typeLocationsAtPoint withHieDb lookupModule _ideOptions pos (HAR _ ast _ _ hieKi
 
 namesInType :: Type -> [Name]
 namesInType (TyVarTy n)      = [varName n]
+#if MIN_VERSION_ghc(9,15,0)
+namesInType (TermVarTy v)    = [varName v]
+namesInType (TermAppTy v t)  = varName v : namesInType t
+namesInType (DepFunTy _ b t) = varName b : getTypes [varType b, t]
+namesInType (ExistsTy _ b t) = varName b : getTypes [varType b, t]
+namesInType (DepDictTy b t)  = varName b : getTypes [varType b, t]
+namesInType (ClassAppTy s a d o k) = varName s : getTypes [a, d, o, k]
+#endif
 namesInType (AppTy a b)      = getTypes [a,b]
 namesInType (TyConApp tc ts) = tyConName tc : getTypes ts
-namesInType (ForAllTy b t)   = varName (binderVar b) : namesInType t
+namesInType (ForAllTy b t)   = varName (binderVar b) : namesInType (varType (binderVar b)) ++ namesInType t
 namesInType (FunTy _ a b)    = getTypes [a,b]
 namesInType (CastTy t _)     = namesInType t
 namesInType (LitTy _)        = []
@@ -570,10 +591,19 @@ namesInHieTypeFix (Roll hieType) = namesInHieType hieType
 
 namesInHieType :: HieType HieTypeFix -> [Name]
 namesInHieType (HTyVarTy n)         = [n]
-namesInHieType (HAppTy a (HieArgs args)) = namesInHieTypeFix a ++ concatMap (namesInHieTypeFix . snd) args
-namesInHieType (HTyConApp tc (HieArgs args)) = ifaceTyConName tc : concatMap (namesInHieTypeFix . snd) args
+#if MIN_VERSION_ghc(9,15,0)
+namesInHieType (HTermVarTy n)       = [n]
+namesInHieType (HTermAppTy n a)     = n : namesInHieTypeFix a
+namesInHieType (HDepFunTy _ (mult, binder, arg) res) = binder : namesInHieTypeFix mult ++ namesInHieTypeFix arg ++ namesInHieTypeFix res
+namesInHieType (HForAllTy ma ((binder, constraint), _) body) = binder : namesInHieTypeFix ma ++ namesInHieTypeFix constraint ++ namesInHieTypeFix body
+namesInHieType (HExistsTy _ (binder, kind) body) = binder : namesInHieTypeFix kind ++ namesInHieTypeFix body
+namesInHieType (HFunTy ma mult arg res) = namesInHieTypeFix ma ++ namesInHieTypeFix mult ++ namesInHieTypeFix arg ++ namesInHieTypeFix res
+#else
 namesInHieType (HForAllTy ((binder, constraint), _) body) = binder : namesInHieTypeFix constraint ++ namesInHieTypeFix body
 namesInHieType (HFunTy mult arg res) = namesInHieTypeFix mult ++ namesInHieTypeFix arg ++ namesInHieTypeFix res
+#endif
+namesInHieType (HAppTy a (HieArgs args)) = namesInHieTypeFix a ++ concatMap (namesInHieTypeFix . snd) args
+namesInHieType (HTyConApp tc (HieArgs args)) = ifaceTyConName tc : concatMap (namesInHieTypeFix . snd) args
 namesInHieType (HQualTy constraint body) = namesInHieTypeFix constraint ++ namesInHieTypeFix body
 namesInHieType (HLitTy _)           = []
 namesInHieType (HCastTy a)          = namesInHieTypeFix a
@@ -596,7 +626,11 @@ locationsAtPoint withHieDb lookupModule _ideOptions imports pos (HAR _ ast _rm _
       zeroRange = Range zeroPos zeroPos
       modToLocation m = fmap (\fs -> pure (Location (fromNormalizedUri $ filePathToUri' fs) zeroRange)) $ M.lookup m imports
    in fmap (nubOrd . concat) $ mapMaybeM
+#if MIN_VERSION_ghc(9,15,0)
+        (either (\m -> pure ((fmap $ fmap (,Left m)) (modToLocation (hsModuleName m))))
+#else
         (either (\m -> pure ((fmap $ fmap (,Left m)) (modToLocation m)))
+#endif
                 (\n -> fmap (fmap $ fmap (,Right n)) (nameToLocation withHieDb lookupModule n)))
         ns
 

@@ -15,7 +15,10 @@ import           Development.IDE.Types.Diagnostics (_SomeStructuredMessage)
 import           GHC.Tc.Errors.Types               (ErrInfo (..))
 import           Language.LSP.Protocol.Types       (Diagnostic (..),
                                                     TextEdit (TextEdit))
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+import           GHC.Tc.Errors.Ppr                 (pprHsCtxt)
+import           GHC.Utils.Outputable              (vcat)
+#elif MIN_VERSION_ghc(9,13,0)
 import           GHC.Tc.Errors.Ppr                 (pprErrCtxtMsg)
 import           GHC.Utils.Outputable              (vcat)
 #endif
@@ -88,7 +91,10 @@ diagErrInfoContext diag = do
                 . _TcRnMessageWithCtx
                 . _TcRnMessageWithInfo
     let TcRnMessageDetailed err _ = detailedMsg
-#if MIN_VERSION_ghc(9,13,0)
+#if MIN_VERSION_ghc(10,1,0)
+        ErrInfo errInfoCtx _ _ = err
+    Just (printOutputable (vcat $ map pprHsCtxt errInfoCtx))
+#elif MIN_VERSION_ghc(9,13,0)
         ErrInfo errInfoCtx _ _ = err
     Just (printOutputable (vcat $ map pprErrCtxtMsg errInfoCtx))
 #else

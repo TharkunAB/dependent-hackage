@@ -1,0 +1,41 @@
+diff -ruN a/rest-rewrite.cabal b/rest-rewrite.cabal
+--- a/rest-rewrite.cabal	2026-11-28 01:38:59.734877728 +0100
++++ b/rest-rewrite.cabal	2026-11-28 01:38:59.763311850 +0100
+@@ -61,7 +61,7 @@
+                 , process              >= 1.6.9 && < 1.7
+                 , parsec               >= 3.1.14 && < 3.2
+                 , mtl                  >= 2.2.2 && < 2.4
+-                , unordered-containers >= 0.2.13 && < 0.3
++                , unordered-containers >= 0.2.13 && < 0.9
+                 , text                 >= 1.2.4 && < 2.2
+ 
+ library testlib
+@@ -77,7 +77,7 @@
+                 , monad-loops >= 0.4.3 && < 0.5
+                 , unordered-containers >= 0.2.11
+                 , text
+-                , time >= 1.9.3 && < 1.16
++                , time >= 1.9.3 && < 1.17
+   exposed-modules:
+       Arith
+       DSL
+@@ -97,7 +97,7 @@
+   build-depends:  base
+                 , hashable
+                 , containers
+-                , QuickCheck >= 2.14.2 && < 2.17
++                , QuickCheck >= 2.14.2 && < 2.18
+                 , mtl
+                 , unordered-containers
+                 , text
+diff -ruN a/src/Language/REST/Internal/ListT.hs b/src/Language/REST/Internal/ListT.hs
+--- a/src/Language/REST/Internal/ListT.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/Language/REST/Internal/ListT.hs	2026-11-28 01:38:59.763459621 +0100
+@@ -23,7 +23,6 @@
+       map f xs
+ 
+ instance (Monad m) => Monad (ListT m) where
+-  return x         = ListT (return [x])
+   (ListT mxs) >>= f = ListT $ do
+     xs <- mxs
+     res <- mapM (runListT . f) xs

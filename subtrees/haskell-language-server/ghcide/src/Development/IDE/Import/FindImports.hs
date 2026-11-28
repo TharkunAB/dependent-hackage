@@ -134,7 +134,11 @@ data UnitVisibility = UnitVisibility
 
 -- | What a home unit exposes, from its flags.
 mkUnitVisibility :: (UnitId, DynFlags) -> (UnitId, UnitVisibility)
+#if MIN_VERSION_ghc(10,1,0)
+mkUnitVisibility (i, flags) = (i, UnitVisibility reexports (S.fromList (nonDetEltsUniqSet (hiddenModules flags))))
+#else
 mkUnitVisibility (i, flags) = (i, UnitVisibility reexports (hiddenModules flags))
+#endif
   where
 #if MIN_VERSION_ghc(9,11,0)
     -- Earlier entries win, as in 'GHC.Driver.Config.Finder.initFinderOpts'
@@ -235,7 +239,11 @@ locateModule moduleMaps env unit_visibility modName mbPkgName isSource = do
     ue = hsc_unit_env env
     units = homeUnitEnv_units $ ue_findHomeUnitEnv (homeUnitId_ dflags) ue
     hpt_deps :: [UnitId]
+#if MIN_VERSION_ghc(10,1,0)
+    hpt_deps = S.toList (homeUnitDepends units)
+#else
     hpt_deps = homeUnitDepends units
+#endif
 
     toModLocation uid file = liftIO $ do
         loc <- mkHomeModLocation dflags (unLoc modName) (fromNormalizedFilePath file)
@@ -265,9 +273,15 @@ notFoundErr env modName reason =
         LookupMultiple rs -> FoundMultiple rs
         LookupHidden pkg_hiddens mod_hiddens ->
           notFound
+#if MIN_VERSION_ghc(10,1,0)
+             { fr_pkgs_hidden = pkg_hiddens
+             , fr_mods_hidden = [ (moduleUnit m, hmu) | (m, hmu) <- mod_hiddens ]
+             }
+#else
              { fr_pkgs_hidden = map (moduleUnit . fst) pkg_hiddens
              , fr_mods_hidden = map (moduleUnit . fst) mod_hiddens
              }
+#endif
         LookupUnusable unusable ->
           let unusables' = map get_unusable unusable
 #if MIN_VERSION_ghc(9,6,4) && (!MIN_VERSION_ghc(9,8,1) || MIN_VERSION_ghc(9,8,2))

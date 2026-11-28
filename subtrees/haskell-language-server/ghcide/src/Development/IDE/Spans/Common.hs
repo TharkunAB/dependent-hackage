@@ -44,15 +44,24 @@ unqualIEWrapName :: IEWrappedName GhcPs -> T.Text
 unqualIEWrapName = printOutputable . rdrNameOcc . ieWrappedName
 
 safeTyThingType :: Bool -> TyThing -> Maybe Type
+#if MIN_VERSION_ghc(10,1,0)
+safeTyThingType _showLinearType (AConLike (RealDataCon dataCon))
+                                    = Just (dataConWrapperType dataCon)
+#else
 safeTyThingType showLinearType (AConLike (RealDataCon dataCon))
                                     = Just (dataConDisplayType showLinearType dataCon)
+#endif
 safeTyThingType _ (AnId i)          = Just (varType i)
 safeTyThingType _ (ATyCon tycon)    = Just (tyConKind tycon)
 safeTyThingType _ _                 = Nothing
 
 -- Possible documentation for an element in the code
 data SpanDoc
+#if MIN_VERSION_ghc(10,1,0)
+  = SpanDocString [HsDocString GhcRn] SpanDocUris
+#else
   = SpanDocString [HsDocString] SpanDocUris
+#endif
   | SpanDocText   [T.Text] SpanDocUris
   deriving stock (Eq, Show, Generic)
   deriving anyclass NFData

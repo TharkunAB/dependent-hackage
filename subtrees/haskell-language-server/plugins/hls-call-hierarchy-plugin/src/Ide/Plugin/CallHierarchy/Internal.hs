@@ -149,12 +149,20 @@ mkCallHierarchyItem nfp ident kind span selSpan =
     where
         identifierToDetail :: Identifier -> String
         identifierToDetail = \case
+#if MIN_VERSION_ghc(9,15,0)
+            Left modName -> moduleNameString (hsModuleName modName)
+#else
             Left modName -> moduleNameString modName
+#endif
             Right name   -> (moduleNameString . moduleName . nameModule) name
 
         identifierName :: Identifier -> String
         identifierName = \case
+#if MIN_VERSION_ghc(9,15,0)
+            Left modName -> moduleNameString (hsModuleName modName)
+#else
             Left modName -> moduleNameString modName
+#endif
             Right name   -> occNameString $ nameOccName name
 
         optimizeDisplay :: String -> String
