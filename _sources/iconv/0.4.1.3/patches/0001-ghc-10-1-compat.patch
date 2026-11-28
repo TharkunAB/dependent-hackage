@@ -1,0 +1,12 @@
+diff --git a/Codec/Text/IConv/Internal.hs b/Codec/Text/IConv/Internal.hs
+index a7e551c..d75d3f9 100644
+--- a/Codec/Text/IConv/Internal.hs
++++ b/Codec/Text/IConv/Internal.hs
+@@ -215,7 +215,6 @@ instance Monad IConv where
+   (>>=)  = bindI
+ --  m >>= f = (m `bindI` \a -> consistencyCheck `thenI` returnI a) `bindI` f
+   (>>)   = thenI
+-  return = returnI
+ 
+ returnI :: a -> IConv a
+ returnI a = I $ \_ bufs -> return (bufs, a)

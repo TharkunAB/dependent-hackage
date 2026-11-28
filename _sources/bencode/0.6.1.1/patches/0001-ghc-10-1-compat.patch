@@ -1,0 +1,20 @@
+diff --git a/src/Data/BEncode/Parser.hs b/src/Data/BEncode/Parser.hs
+index a316e00..aefe0ab 100644
+--- a/src/Data/BEncode/Parser.hs
++++ b/src/Data/BEncode/Parser.hs
+@@ -58,14 +58,13 @@ data Reply a
+     | Error String
+ 
+ instance Applicative BParser where
+-    pure = return
++    pure val = BParser $ Ok val
+     (<*>) = ap
+ 
+ instance Monad BParser where
+     (BParser p) >>= f = BParser $ \b -> case p b of
+                                           Ok a b' -> runB (f a) b'
+                                           Error str -> Error str
+-    return val = BParser $ Ok val
+ #if MIN_VERSION_base(4,13,0)
+ instance Fail.MonadFail BParser where
+ #endif

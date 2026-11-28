@@ -1,0 +1,24 @@
+diff --git a/Data/RefSerialize/Parser.hs b/Data/RefSerialize/Parser.hs
+index c854d32..9d682a9 100644
+--- a/Data/RefSerialize/Parser.hs
++++ b/Data/RefSerialize/Parser.hs
+@@ -72,7 +72,6 @@ instance Alternative STR where
+ 
+ -- | monadic serialization & deserialization
+ instance  Monad STR where
+-    return  x = STR (\s -> Right (s, x))
+     STR g >>= f = STR (\s ->
+ 
+                        case g s of
+diff --git a/Data/RefSerialize/Serialize.hs b/Data/RefSerialize/Serialize.hs
+index 173572a..637f94d 100644
+--- a/Data/RefSerialize/Serialize.hs
++++ b/Data/RefSerialize/Serialize.hs
+@@ -74,7 +74,6 @@ instance Applicative STW where
+ 
+ -- | monadic serialization
+ instance  Monad STW where
+-    return  x = STW (\s ->  (s, x))
+     STW g >>= f = STW (\s ->
+ 
+                        let (s', x)= g s

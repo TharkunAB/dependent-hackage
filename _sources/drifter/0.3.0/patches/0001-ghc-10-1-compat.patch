@@ -1,0 +1,13 @@
+diff --git a/src/Drifter/Graph.hs b/src/Drifter/Graph.hs
+index 53597a0..cd0a785 100644
+--- a/src/Drifter/Graph.hs
++++ b/src/Drifter/Graph.hs
+@@ -68,8 +68,6 @@ instance Monad m => A.Applicative (EitherT e m) where
+   {-# INLINE (<*>) #-}
+ 
+ instance Monad m => Monad (EitherT e m) where
+-  return a = EitherT $ return (Right a)
+-  {-# INLINE return #-}
+   m >>= k  = EitherT $ do
+     a <- runEitherT m
+     case a of

@@ -1,0 +1,93 @@
+diff --git a/acid-state.cabal b/acid-state.cabal
+index 2be24aa..fb44c52 100644
+--- a/acid-state.cabal
++++ b/acid-state.cabal
+@@ -77,7 +77,7 @@ Library
+                      , mtl               >= 2.2.1
+                      , network           >= 2.6.3.1    && < 3.3
+                      , network-bsd
+-                     , template-haskell  >= 2.11.0.0   && < 2.25
++                     , template-haskell  >= 2.11.0.0   && < 2.26
+                      , th-expand-syns    >= 0.4.0.0
+ 
+   if os(windows)
+diff --git a/src/Data/Acid/Common.hs b/src/Data/Acid/Common.hs
+index 3bfd2f7..4481d94 100644
+--- a/src/Data/Acid/Common.hs
++++ b/src/Data/Acid/Common.hs
+@@ -25,21 +25,11 @@ class IsAcidic st where
+ 
+ -- | Context monad for Update events.
+ newtype Update st a = Update { unUpdate :: State st a }
+-    deriving (Monad, Functor, MonadState st)
+-
+--- mtl pre-2.0 doesn't have these instances to newtype-derive, but they're
+--- simple enough.
+-instance Applicative (Update st) where
+-    pure = return
+-    (<*>) = ap
++    deriving (Functor, Applicative, Monad, MonadState st)
+ 
+ -- | Context monad for Query events.
+ newtype Query st a  = Query { unQuery :: Reader st a }
+-    deriving (Monad, Functor, MonadReader st)
+-
+-instance Applicative (Query st) where
+-    pure = return
+-    (<*>) = ap
++    deriving (Functor, Applicative, Monad, MonadReader st)
+ 
+ -- | Run a query in the Update Monad.
+ liftQuery :: Query st a -> Update st a
+diff --git a/src/Data/Acid/TemplateHaskell.hs b/src/Data/Acid/TemplateHaskell.hs
+index e4cf606..7b29944 100644
+--- a/src/Data/Acid/TemplateHaskell.hs
++++ b/src/Data/Acid/TemplateHaskell.hs
+@@ -239,9 +239,16 @@ eventCxts targetStateType targetTyVars eventName eventType =
+             renameTyVar :: TyVarBndr -> TyVarBndr
+             renameTyVar (PlainTV name)    = PlainTV  (renameName pred table name)
+             renameTyVar (KindedTV name k) = KindedTV (renameName pred table name) k
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++      rename pred table (ForallMatchT ma typ) =
++          ForallMatchT ma (rename pred table typ)
+ #endif
+       rename pred table (VarT n)   = VarT $ renameName pred table n
+       rename pred table (AppT a b) = AppT (rename pred table a) (rename pred table b)
++#if MIN_VERSION_template_haskell(2,16,0)
++      rename pred table (AppKindT a k) = AppKindT (rename pred table a) k
++#endif
+       rename pred table (SigT a k) = SigT (rename pred table a) k
+       rename _    _     typ        = typ
+ 
+@@ -428,6 +435,14 @@ analyseType eventName t = go [] [] [] t
+     -- a -> b
+     go tyvars cxt args (AppT (AppT ArrowT a) b)
+         = go tyvars cxt (args ++ [a]) b
++#if MIN_VERSION_template_haskell(2,17,0)
++    go tyvars cxt args (AppT (AppT (AppT MulArrowT _) a) b)
++        = go tyvars cxt (args ++ [a]) b
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++    go tyvars cxt args (ForallMatchT _ a)
++        = go tyvars cxt args a
++#endif
+     -- Update st res
+     -- Query st res
+     go tyvars context argumentTypes (AppT (AppT (ConT con) stateType) resultType)
+@@ -475,8 +490,15 @@ analyseType eventName t = go [] [] [] t
+ -- | e.g. State a b  ==> [a,b]
+ findTyVars :: Type -> [Name]
+ findTyVars (ForallT _ _ a) = findTyVars a
++#if MIN_VERSION_template_haskell(2,25,0)
++findTyVars (ForallMatchT _ a) = findTyVars a
++findTyVars (IndexVarT n) = [n]
++#endif
+ findTyVars (VarT n)   = [n]
+ findTyVars (AppT a b) = findTyVars a ++ findTyVars b
++#if MIN_VERSION_template_haskell(2,16,0)
++findTyVars (AppKindT a _) = findTyVars a
++#endif
+ findTyVars (SigT a _) = findTyVars a
+ findTyVars _          = []
+ 

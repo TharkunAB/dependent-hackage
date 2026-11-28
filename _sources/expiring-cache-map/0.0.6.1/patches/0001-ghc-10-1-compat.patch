@@ -1,0 +1,27 @@
+diff --git a/Caching/ExpiringCacheMap/Utils/TestSequence.hs b/Caching/ExpiringCacheMap/Utils/TestSequence.hs
+index 4a0dc4a..4b869f4 100644
+--- a/Caching/ExpiringCacheMap/Utils/TestSequence.hs
++++ b/Caching/ExpiringCacheMap/Utils/TestSequence.hs
+@@ -118,7 +118,10 @@ instance Functor (TestSequence a) where
+   fmap = liftM
+   
+ instance Applicative (TestSequence a) where
+-  pure = return
++  pure ret =
++    TestSequence $
++      \(TestSequenceState (timer, hl, testsvar)) ->
++       (TestSequenceState (timer+1,hl, testsvar), ret)
+   (<*>) = ap
+ 
+ instance Monad (TestSequence a) where
+@@ -127,10 +130,6 @@ instance Monad (TestSequence a) where
+       (\state -> let (state', ret) = (fun state)
+                      TestSequence fun' = k ret
+                   in fun' state')
+-  return ret = 
+-    TestSequence $
+-      \(TestSequenceState (timer, hl, testsvar)) ->
+-       (TestSequenceState (timer+1,hl, testsvar), ret)
+ 
+ runTestSequence :: Show a => TestSequence b a -> IO (TestSequenceState b, a)
+ runTestSequence f = do

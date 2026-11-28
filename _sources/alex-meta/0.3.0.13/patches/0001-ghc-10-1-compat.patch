@@ -1,0 +1,50 @@
+diff --git a/src/NFA.hs b/src/NFA.hs
+index 8c2b322..a76b774 100644
+--- a/src/NFA.hs
++++ b/src/NFA.hs
+@@ -164,17 +164,15 @@ type MapNFA = Map SNum NState
+ newtype NFAM a = N {unN :: SNum -> MapNFA -> Encoding -> (SNum, MapNFA, a)}
+ 
+ instance Monad NFAM where
+-  return a = N $ \s n e -> (s,n,a)
+-
+   m >>= k  = N $ \s n e -> case unN m s n e of
+                                  (s', n', a) -> unN (k a) s' n' e
+ 
+ instance Functor NFAM where
+-  fmap f a = a >>= (return . f)
++  fmap f a = a >>= (pure . f)
+ 
+ instance Applicative NFAM where
+   (<*>) = ap
+-  pure = return
++  pure a = N $ \s n e -> (s,n,a)
+ 
+ runNFA :: Encoding -> NFAM () -> NFA
+ runNFA e m = case unN m 0 Map.empty e of
+diff --git a/src/ParseMonad.hs b/src/ParseMonad.hs
+index bc16e81..4a036bb 100644
+--- a/src/ParseMonad.hs
++++ b/src/ParseMonad.hs
+@@ -89,7 +89,6 @@ instance Monad P where
+  (P m) >>= k = P $ \env -> case m env of
+                         Left err -> Left err
+                         Right (env',ok) -> unP (k ok) env'
+- return a = P $ \env -> Right (env,a)
+ 
+ runP :: String -> (Map String CharSet, Map String RExp) 
+         -> P a -> Either ParseError a
+@@ -102,11 +101,11 @@ runP str (senv,renv) (P p)
+              startcode = 0, input=(alexStartPos,'\n',[],str) }
+ 
+ instance Functor P where
+-  fmap f a = a >>= (return . f)
++  fmap f a = a >>= (pure . f)
+ 
+ instance Applicative P where
+   (<*>) = ap
+-  pure = return
++  pure a = P $ \env -> Right (env,a)
+ 
+ failP :: String -> P a
+ failP str = P $ \PState{ input = (p,_,_,_) } -> Left (Just p,str)

@@ -1,0 +1,12 @@
+diff --git a/Data/Heap/Internal.hs b/Data/Heap/Internal.hs
+index 9806a3f..a75e28a 100644
+--- a/Data/Heap/Internal.hs
++++ b/Data/Heap/Internal.hs
+@@ -72,7 +72,6 @@ instance (Ord prio) => Semigroup (HeapT prio val) where
+ 
+ instance (Ord prio) => Monoid (HeapT prio val) where
+     mempty  = empty
+-    mappend = union
+     mconcat = unions
+ 
+ instance Functor (HeapT prio) where

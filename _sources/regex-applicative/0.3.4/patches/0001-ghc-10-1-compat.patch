@@ -1,0 +1,21 @@
+diff --git a/Text/Regex/Applicative/Reference.hs b/Text/Regex/Applicative/Reference.hs
+index 6a6a530..80f4c26 100644
+--- a/Text/Regex/Applicative/Reference.hs
++++ b/Text/Regex/Applicative/Reference.hs
+@@ -24,7 +24,6 @@ import Control.Monad
+ newtype P s a = P { unP :: [s] -> [(a, [s])] }
+ 
+ instance Monad (P s) where
+-    return x = P $ \s -> [(x, s)]
+     (P a) >>= k = P $ \s ->
+         a s >>= \(x,s) -> unP (k x) s
+ 
+@@ -33,7 +32,7 @@ instance Functor (P s) where
+ 
+ instance Applicative (P s) where
+     (<*>) = ap
+-    pure = return
++    pure x = P $ \s -> [(x, s)]
+ 
+ instance Alternative (P s) where
+     empty = P $ const []

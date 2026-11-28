@@ -1,0 +1,13 @@
+diff --git a/persistent-sqlite.cabal b/persistent-sqlite.cabal
+index f818ac2..a37e9bc 100644
+--- a/persistent-sqlite.cabal
++++ b/persistent-sqlite.cabal
+@@ -106,7 +106,7 @@ library
+     include-dirs:     cbits
+     includes:         sqlite3.h
+     install-includes: sqlite3.h
+-    cc-options:       -fPIC -std=c99
++    cc-options:       -fPIC -std=c11
+ 
+   if flag(full-text-search)
+     cc-options:

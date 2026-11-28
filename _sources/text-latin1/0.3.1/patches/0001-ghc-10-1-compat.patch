@@ -1,0 +1,26 @@
+diff --git a/src/Text/Ascii.hs b/src/Text/Ascii.hs
+index fe002fc..f086f44 100644
+--- a/src/Text/Ascii.hs
++++ b/src/Text/Ascii.hs
+@@ -170,8 +170,6 @@ instance Semigroup α ⇒ Semigroup (Ascii α) where
+ instance Monoid α ⇒ Monoid (Ascii α) where
+   mempty = trustMe mempty
+   {-# INLINE mempty #-}
+-  mappend x y = trustMe $ mappend (checked x) (checked y)
+-  {-# INLINE mappend #-}
+   mconcat = trustMe . mconcat . fmap checked
+   {-# INLINE mconcat #-}
+ 
+diff --git a/src/Text/Latin1.hs b/src/Text/Latin1.hs
+index 9f90081..7e74ae9 100644
+--- a/src/Text/Latin1.hs
++++ b/src/Text/Latin1.hs
+@@ -98,8 +98,6 @@ instance Semigroup α ⇒ Semigroup (Latin1 α) where
+ instance Monoid α ⇒ Monoid (Latin1 α) where
+   mempty = trustMe mempty
+   {-# INLINE mempty #-}
+-  mappend x y = trustMe $ mappend (checked x) (checked y)
+-  {-# INLINE mappend #-}
+   mconcat = trustMe . mconcat . fmap checked
+   {-# INLINE mconcat #-}
+ 

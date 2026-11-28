@@ -1,0 +1,14 @@
+diff --git a/Data/GraphViz/Types/Monadic.hs b/Data/GraphViz/Types/Monadic.hs
+index 36d6b7d..2fef2e6 100644
+--- a/Data/GraphViz/Types/Monadic.hs
++++ b/Data/GraphViz/Types/Monadic.hs
+@@ -136,7 +136,9 @@ instance Semigroup a => Semigroup (DotM n a) where
+ #endif
+ 
+ instance Monoid a => Monoid (DotM n a) where
++#if !MIN_VERSION_base (4,11,0)
+   mappend (DotM x1) (DotM x2) = DotM (mappend x1 x2)
++#endif
+   mempty = DotM mempty
+ 
+ tell :: DotStmts n -> Dot n
