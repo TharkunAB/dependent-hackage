@@ -3,4 +3,4 @@ subdir = "dependent-eqsat"
 
 [github]
 repo = "TharkunAB/dependent-plugins"
-rev = "eb5a41b6e1e6e43b8fde8c5a9df0c9dc68214443"
+rev = "28c9bf2a2060bfb155899e56d6d9a922aebd5264"
