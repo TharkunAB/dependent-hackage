@@ -572,7 +572,7 @@ namesInType (TermAppTy v t)  = varName v : namesInType t
 namesInType (DepFunTy _ b t) = varName b : getTypes [varType b, t]
 namesInType (ExistsTy _ b t) = varName b : getTypes [varType b, t]
 namesInType (DepDictTy b t)  = varName b : getTypes [varType b, t]
-namesInType (ClassAppTy s a d o k) = varName s : getTypes [a, d, o, k]
+namesInType (ClassAppTy s as d o k) = varName s : getTypes (as ++ [d, o, k])
 #endif
 namesInType (AppTy a b)      = getTypes [a,b]
 namesInType (TyConApp tc ts) = tyConName tc : getTypes ts

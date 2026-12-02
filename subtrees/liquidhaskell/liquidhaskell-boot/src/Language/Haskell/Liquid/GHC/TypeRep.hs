@@ -42,8 +42,8 @@ eqType' (TermVarTy x1) (TermVarTy x2)
   = x1 == x2
 eqType' (TermAppTy f1 t1) (TermAppTy f2 t2)
   = f1 == f2 && eqType' t1 t2
-eqType' (ClassAppTy s1 a1 b1 c1 d1) (ClassAppTy s2 a2 b2 c2 d2)
-  = s1 == s2 && eqType' a1 a2 && eqType' b1 b2 && eqType' c1 c2 && eqType' d1 d2
+eqType' (ClassAppTy s1 as1 b1 c1 d1) (ClassAppTy s2 as2 b2 c2 d2)
+  = s1 == s2 && length as1 == length as2 && and (zipWith eqType' as1 as2) && eqType' b1 b2 && eqType' c1 c2 && eqType' d1 d2
 eqType' (AppTy t11 t12) (AppTy t21 t22)
   = eqType' t11 t21 && eqType' t12 t22
 eqType' (TyConApp c1 ts1) (TyConApp c2 ts2)
@@ -57,7 +57,7 @@ showTy (AppTy t1 t2)   = "(TAppTy " ++ (showTy t1 ++ " " ++ showTy t2) ++ ")"
 showTy (TyVarTy v)   = "(RVar " ++ show (symbol v)  ++ ")"
 showTy (TermVarTy x) = "(TermVar " ++ show (symbol x) ++ ")"
 showTy (TermAppTy f t) = "(TermApp " ++ show (symbol f) ++ " " ++ showTy t ++ ")"
-showTy (ClassAppTy s a b c d) = "(ClassApp " ++ show (symbol s) ++ " " ++ sep' ", " (showTy <$> [a, b, c, d]) ++ ")"
+showTy (ClassAppTy s as b c d) = "(ClassApp " ++ show (symbol s) ++ " " ++ sep' ", " (showTy <$> (as ++ [b, c, d])) ++ ")"
 showTy (ForAllTy _ (Bndr v _) t)  = "ForAllTy " ++ show (symbol v) ++ ". (" ++  showTy t ++ ")"
 showTy (ExistsTy _ v t) = "ExistsTy " ++ show (symbol v) ++ ". (" ++ showTy t ++ ")"
 showTy (FunTy af _ma _m1 t1 t2) = "FunTy " ++ showPpr af ++ " " ++ showTy t1 ++ ". (" ++  showTy t2 ++ ")"
@@ -92,8 +92,8 @@ substType _ _ (TermVarTy v)
   = TermVarTy v
 substType x tx (TermAppTy f t)
   = TermAppTy f (substType x tx t)
-substType x tx (ClassAppTy s a b c d)
-  = ClassAppTy s (substType x tx a) (substType x tx b) (substType x tx c) (substType x tx d)
+substType x tx (ClassAppTy s as b c d)
+  = ClassAppTy s (substType x tx <$> as) (substType x tx b) (substType x tx c) (substType x tx d)
 substType x tx (FunTy aaf ma m t1 t2)
   = FunTy aaf (substType x tx ma) (substType x tx m) (substType x tx t1) (substType x tx t2)
 substType x tx (DepFunTy flag b t2)

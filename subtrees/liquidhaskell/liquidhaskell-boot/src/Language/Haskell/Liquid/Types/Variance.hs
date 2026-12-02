@@ -119,7 +119,7 @@ dataConsOfTyCon = dcs S.empty
     go  _   (TyVarTy _)         = S.empty
     go  _   (TermVarTy _)       = S.empty
     go  vis (TermAppTy _ t)     = go vis t
-    go  vis (ClassAppTy _ a b c d) = mconcat (go vis <$> [a, b, c, d])
+    go  vis (ClassAppTy _ as b c d) = mconcat (go vis <$> (as ++ [b, c, d]))
     go  vis (AppTy t1 t2)       = go vis t1 `S.union` go vis t2
     go  vis (TyConApp c ts)
       | c `S.member` vis
