@@ -1,0 +1,160 @@
+diff --git a/src/Control/Monad/Free/TH.hs b/src/Control/Monad/Free/TH.hs
+--- a/src/Control/Monad/Free/TH.hs
++++ b/src/Control/Monad/Free/TH.hs
+@@ -37,6 +37,9 @@
+ import Control.Monad
+ import Data.Char (toLower)
+ import Data.List ((\\), nub)
++#if MIN_VERSION_template_haskell(2,25,0)
++import Data.List (mapAccumL)
++#endif
+ import Language.Haskell.TH.Datatype.TyVarBndr
+ import Language.Haskell.TH.Ppr (pprint)
+ import Language.Haskell.TH.Syntax
+@@ -90,7 +93,7 @@
+ usesTV n (ParensT t) = usesTV n t
+ #if MIN_VERSION_template_haskell(2,25,0)
+ usesTV n (ForallMatchT _ t) = usesTV n t
+-usesTV n (ForEachT _ nm dom t) = usesTV n dom || (n /= nm && usesTV n t)
++usesTV n (ForEachT _ nm mult dom t) = any (usesTV n) [mult, dom] || (n /= nm && usesTV n t)
+ usesTV n (IndexVarT name) = n == name
+ usesTV n (CaseT scrut alts) =
+   usesTV n scrut || any (\(TypeCaseAlt pat rhs) -> usesTV n rhs && n `notElem` extractVars pat) alts
+@@ -211,7 +214,8 @@
+ #endif
+ #if MIN_VERSION_template_haskell(2,25,0)
+ extractVars (ForallMatchT ma t) = extractVars ma ++ extractVars t
+-extractVars (ForEachT _ nm dom t) = extractVars dom ++ (extractVars t \\ [nm])
++extractVars (ForEachT _ nm mult dom t) =
++  extractVars mult ++ extractVars dom ++ filter (/= nm) (extractVars t)
+ extractVars (IndexVarT n) = [n]
+ extractVars (CaseT scrut alts) =
+   extractVars scrut ++ concat [extractVars rhs \\ extractVars pat | TypeCaseAlt pat rhs <- alts]
+@@ -248,8 +252,9 @@
+   let pat  = map VarP xs                      -- this is LHS
+       exprs = zipExprs (map VarE xs) es args  -- this is what ctor would be applied to
+       fval = foldl AppE (ConE cn) exprs       -- this is RHS without liftF
+-      ns' = nub (concatMap extractVars ns)
+-      q = filter nonNext tvbs ++ map plainTVSpecified (qa ++ m : ns')
++      binders = filter nonNext tvbs
++      ns' = nub (concatMap extractVars ns) \\ map tvName binders
++      q = binders ++ map plainTVSpecified (qa ++ m : ns')
+       qa = case retType of VarT b | a == b -> [a]; _ -> []
+       f' = foldl AppT f ns
+   return $ concat
+@@ -272,10 +277,9 @@
+ #if MIN_VERSION_template_haskell(2,25,0)
+       ForallMatchC _ con' -> liftCon typeSig ts cx f n ns onlyCons con'
+       RetainedGadtC cNames gadtArgs resType -> do
+-        let (ts', cx', fields', resType') = normalizeRetainedGadt ts cx gadtArgs resType
+-        decs <- forM (filter (`melem` onlyCons) cNames) $ \cName ->
+-                  liftGadtC cName fields' resType' typeSig ts' cx' f
+-        return (concat decs)
++        fmap concat $ forM (filter (`melem` onlyCons) cNames) $ \cName -> do
++          (ts', cx', fields', resType') <- normalizeRetainedGadt ts cx gadtArgs resType
++          liftGadtC cName fields' resType' typeSig ts' cx' f
+ #endif
+       GadtC cNames fields resType -> do
+         decs <- forM (filter (`melem` onlyCons) cNames) $ \cName ->
+@@ -292,18 +296,16 @@
+ substIndexVars sub ty0 =
+   case ty0 of
+     ForallT tvbs cxt' body ->
+-      let sub' = foldr (deleteSubst . tvName) sub tvbs
+-          tvbs' = map (substTVKind sub) tvbs
++      let (sub', tvbs') = substIndexBinders sub tvbs
+       in ForallT tvbs' (map (substIndexVars sub') cxt') (substIndexVars sub' body)
+     ForallVisT tvbs body ->
+-      let sub' = foldr (deleteSubst . tvName) sub tvbs
+-          tvbs' = map (substTVKind sub) tvbs
++      let (sub', tvbs') = substIndexBinders sub tvbs
+       in ForallVisT tvbs' (substIndexVars sub' body)
+     ForallMatchT ma body ->
+       ForallMatchT (substIndexVars sub ma) (substIndexVars sub body)
+-    ForEachT vis nm dom body ->
+-      let sub' = deleteSubst nm sub
+-      in ForEachT vis nm (substIndexVars sub dom) (substIndexVars sub' body)
++    ForEachT spec nm mult dom body ->
++      ForEachT spec nm (substIndexVars sub mult) (substIndexVars sub dom)
++        (substIndexVars (deleteSubst nm sub) body)
+     AppT t1 t2 -> AppT (substIndexVars sub t1) (substIndexVars sub t2)
+     AppKindT t1 k1 -> AppKindT (substIndexVars sub t1) (substIndexVars sub k1)
+     SigT t1 k1 -> SigT (substIndexVars sub t1) (substIndexVars sub k1)
+@@ -326,20 +328,25 @@
+     LamT nms body ->
+       LamT nms (substIndexVars (foldr deleteSubst sub nms) body)
+     other -> other
+-  where
+-    deleteSubst :: Name -> [(Name, Type)] -> [(Name, Type)]
+-    deleteSubst k = filter ((/= k) . fst)
+ 
+-    substTVKind :: [(Name, Type)] -> TyVarBndr flag -> TyVarBndr flag
+-    substTVKind _ (PlainTV nm fl) = PlainTV nm fl
+-    substTVKind s (KindedTV nm fl k) = KindedTV nm fl (substIndexVars s k)
++deleteSubst :: Name -> [(Name, Type)] -> [(Name, Type)]
++deleteSubst k = filter ((/= k) . fst)
++
++-- | In a telescope, each name scopes over later kinds and the body.
++substIndexBinders :: [(Name, Type)] -> [TyVarBndr flag]
++                  -> ([(Name, Type)], [TyVarBndr flag])
++substIndexBinders = mapAccumL step
++  where
++    step sub tv@(PlainTV nm _) = (deleteSubst nm sub, tv)
++    step sub (KindedTV nm flag kind) =
++      (deleteSubst nm sub, KindedTV nm flag (substIndexVars sub kind))
+ 
+ normalizeRetainedGadt
+   :: [TyVarBndrSpec]
+   -> Cxt
+   -> [RetainedGadtArg]
+   -> Type
+-  -> ([TyVarBndrSpec], Cxt, [BangType], Type)
++  -> Q ([TyVarBndrSpec], Cxt, [BangType], Type)
+ normalizeRetainedGadt ts0 cx0 args0 resTy0 =
+   goArgs ts0 [] cx0 [] [] args0
+   where
+@@ -361,13 +368,11 @@
+               sub' = (nm, VarT nm) : filter ((/= nm) . fst) sub
+           in goArgs tvs (idxTvs ++ [KindedTV nm SpecifiedSpec dom']) ctxt ((noBang, dom') : fields) sub' rest
+         GadtInvisibleArgs _ma tvbs ->
+-          let tvbs' = map (toSpecified sub) tvbs
+-              sub'  = foldr (\tv acc -> filter ((/= tvName tv) . fst) acc) sub tvbs'
++          let (sub', tvbs') = substIndexBinders sub tvbs
+           in goArgs (tvs ++ tvbs') idxTvs ctxt fields sub' rest
+         GadtRequiredArgs _ma tvbs ->
+-          let tvbs' = map (toSpecified sub) tvbs
+-              sub'  = foldr (\tv acc -> filter ((/= tvName tv) . fst) acc) sub tvbs'
+-          in goArgs (tvs ++ tvbs') idxTvs ctxt fields sub' rest
++          let (sub', tvbs') = substIndexBinders sub tvbs
++          in goArgs (tvs ++ map (toSpecified []) tvbs') idxTvs ctxt fields sub' rest
+         GadtContextArgs cxt' ->
+           goArgs tvs idxTvs (ctxt ++ map (substIndexVars sub) cxt') fields sub rest
+ 
+@@ -379,9 +384,15 @@
+           peelRes (tvs ++ tvbs) idxTvs (ctxt ++ cxt') fields body
+         ForallVisT tvbs body ->
+           peelRes (tvs ++ map (toSpecified []) tvbs) idxTvs ctxt fields body
+-        ForEachT _ nm dom body ->
+-          let body' = substIndexVars [(nm, VarT nm)] body
+-          in peelRes tvs (idxTvs ++ [KindedTV nm SpecifiedSpec dom]) ctxt (fields ++ [(noBang, dom)]) body'
++        ForEachT spec nm mult dom body
++          | Just _ <- spec ->
++              fail "makeFree: an invisible retained constructor argument has no ordinary argument"
++          | mult /= PromotedT manyName ->
++              fail "makeFree: a retained constructor argument must have multiplicity Many"
++          | otherwise ->
++              let body' = substIndexVars [(nm, VarT nm)] body
++              in peelRes tvs (idxTvs ++ [KindedTV nm SpecifiedSpec dom]) ctxt
++                   (fields ++ [(noBang, dom)]) body'
+         AppT (AppT ArrowT t1) t2 ->
+           peelRes tvs idxTvs ctxt (fields ++ [(noBang, t1)]) t2
+         AppT (AppT (AppT MulArrowT _) t1) t2 ->
+@@ -389,7 +400,7 @@
+         _ ->
+           let allTys = ctxt ++ map snd fields ++ [ty]
+               usedIdxTvs = filter (\tv -> any (usesTV (tvName tv)) allTys) idxTvs
+-          in (tvs ++ usedIdxTvs, ctxt, fields, ty)
++          in pure (tvs ++ usedIdxTvs, ctxt, fields, ty)
+ #endif
+ 
+ splitAppT :: Type -> (Type, [Type])

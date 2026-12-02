@@ -3,4 +3,4 @@ subdir = "dependent-transformers"
 
 [github]
 repo = "TharkunAB/dependent-libraries"
-rev = "b7c126c3c7fa7bb4ee52209afeec208acc4e3c4d"
+rev = "3b3d6e63e9799c550cb864eb2fdaf1b4f0d30b76"

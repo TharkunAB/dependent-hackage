@@ -1,0 +1,6 @@
+timestamp = 2026-12-02T21:44:00Z
+subdir = "dependent-liquid-haskell-plugin"
+
+[github]
+repo = "TharkunAB/dependent-plugins"
+rev = "a788e8b8d84bd2b5f1d8f209ea932c8c6f9b8021"

@@ -212,6 +212,8 @@ while IFS= read -r -d '' f; do
       echo "Skipping unchanged tarball $public_url (${local_size} bytes, md5=${local_md5:0:12}; pass --force to overwrite)."
       continue
     fi
+    echo "ERROR: refusing to overwrite immutable published tarball $public_url (remote size=${remote_size} etag=${remote_etag}, local size=${local_size} md5=${local_md5}). Bump the package version instead of mutating an existing release archive." >&2
+    exit 1
   fi
   upload_one "$rel" "application/gzip" "$CACHE_IMMUTABLE"
   purge_urls+=("$public_url")

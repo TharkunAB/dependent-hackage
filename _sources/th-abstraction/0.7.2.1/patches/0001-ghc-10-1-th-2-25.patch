@@ -1,0 +1,275 @@
+diff --git a/src/Language/Haskell/TH/Datatype.hs b/src/Language/Haskell/TH/Datatype.hs
+index 47cbb22..820fb62 100644
+--- a/src/Language/Haskell/TH/Datatype.hs
++++ b/src/Language/Haskell/TH/Datatype.hs
+@@ -1027,10 +1027,73 @@ normalizeConFor reifiedDec typename params instTys resKind variant =
+                         stricts = takeFieldStrictness xs in
+                     gadtCase ns innerType (takeFieldTypes xs) stricts
+                              (const $ return $ RecordConstructor fns)
++#if MIN_VERSION_template_haskell(2,25,0)
++                  ForallMatchC _ c' ->
++                    go tyvars context gadt c'
++                  RetainedGadtC ns args resTy ->
++                    let (tyvars', context', ts, stricts, innerType) =
++                          normalizeRetainedGadt tyvars context args resTy in
++                    normalizeGadtC typename params instTys resKind
++                                   tyvars' context' ns innerType ts stricts
++                                   (checkGadtFixity ts)
++#endif
+                 where
+                   gadtCase = normalizeGadtC typename params instTys resKind tyvars context
+       in defaultCase
+ 
++#if MIN_VERSION_template_haskell(2,25,0)
++normalizeRetainedGadt ::
++  [TyVarBndrUnit] ->
++  Cxt ->
++  [RetainedGadtArg] ->
++  Type ->
++  ([TyVarBndrUnit], Cxt, [Type], [FieldStrictness], Type)
++normalizeRetainedGadt tyvars0 context0 args0 resTy0 =
++  goArgs tyvars0 context0 [] [] Map.empty args0
++  where
++    goArgs tvs ctxt fields stricts idxSubst [] =
++      peelRes tvs ctxt (reverse fields) (reverse stricts) (applySubstitution idxSubst resTy0)
++    goArgs tvs ctxt fields stricts idxSubst (arg:args) =
++      case arg of
++        GadtValueArg bang _mult ty ->
++          let ty' = applySubstitution idxSubst ty
++              st  = normalizeStrictness bang
++          in goArgs tvs ctxt (ty':fields) (st:stricts) idxSubst args
++        GadtIndexArg nm dom ->
++          let dom'      = applySubstitution idxSubst dom
++              idxSubst' = Map.insert nm (VarT nm) idxSubst
++          in goArgs (tvs ++ [kindedTV nm dom']) ctxt
++                    (dom':fields) (notStrictAnnot:stricts) idxSubst' args
++        GadtInvisibleArgs _ma tvbs ->
++          let (idxSubst', tvbs') = substTyVarBndrs idxSubst (changeTVFlags () tvbs)
++          in goArgs (tvs ++ tvbs') ctxt fields stricts idxSubst' args
++        GadtRequiredArgs _ma tvbs ->
++          let (idxSubst', tvbs') = substTyVarBndrs idxSubst tvbs
++          in goArgs (tvs ++ tvbs') ctxt fields stricts idxSubst' args
++        GadtContextArgs cxt' ->
++          let cxt'' = applySubstitution idxSubst cxt'
++          in goArgs tvs (ctxt ++ cxt'') fields stricts idxSubst args
++
++    peelRes tvs ctxt fields stricts ty =
++      case ty of
++        ForallMatchT _ t ->
++          peelRes tvs ctxt fields stricts t
++        ForallT tvbs cxt' t ->
++          peelRes (tvs ++ changeTVFlags () tvbs) (ctxt ++ cxt') fields stricts t
++        ForallVisT tvbs t ->
++          peelRes (tvs ++ tvbs) ctxt fields stricts t
++        ForEachT _ nm dom t ->
++          let t' = applySubstitution (Map.singleton nm (VarT nm)) t
++          in peelRes (tvs ++ [kindedTV nm dom]) ctxt
++                     (fields ++ [dom]) (stricts ++ [notStrictAnnot]) t'
++        AppT (AppT ArrowT t1) t2 ->
++          peelRes tvs ctxt (fields ++ [t1]) (stricts ++ [notStrictAnnot]) t2
++        AppT (AppT (AppT MulArrowT _) t1) t2 ->
++          peelRes tvs ctxt (fields ++ [t1]) (stricts ++ [notStrictAnnot]) t2
++        _ ->
++          (tvs, ctxt, fields, stricts, ty)
++#endif
++
+ normalizeStrictness :: Bang -> FieldStrictness
+ normalizeStrictness (Bang upk str) =
+   FieldStrictness (normalizeSourceUnpackedness upk)
+@@ -1231,6 +1294,9 @@ kindsOfFVsOfTypes = foldMap go
+ #if MIN_VERSION_template_haskell(2,16,0)
+     go (ForallVisT {}) = forallError
+ #endif
++#if MIN_VERSION_template_haskell(2,25,0)
++    go (ForallMatchT {}) = forallError
++#endif
+ 
+     go _ = Map.empty
+ 
+@@ -1340,6 +1406,24 @@ resolveTypeSynonyms t =
+          t1' <- resolveTypeSynonyms t1
+          t2' <- resolveTypeSynonyms t2
+          return $ PromotedUInfixT t1' n t2'
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++       ForallMatchT ma body ->
++         ForallMatchT `fmap` resolveKindSynonyms ma
++                        `ap` resolveTypeSynonyms body
++       ForEachT vis nm dom body ->
++         ForEachT vis nm `fmap` resolveTypeSynonyms dom
++                           `ap` resolveTypeSynonyms body
++       CaseT scrut alts ->
++         CaseT `fmap` resolveTypeSynonyms scrut
++                 `ap` mapM (\(TypeCaseAlt p r) ->
++                             TypeCaseAlt `fmap` resolveTypeSynonyms p
++                                           `ap` resolveTypeSynonyms r) alts
++       LetT nm rhs body ->
++         LetT nm `fmap` resolveTypeSynonyms rhs
++                   `ap` resolveTypeSynonyms body
++       LamT nms body ->
++         LamT nms <$> resolveTypeSynonyms body
+ #endif
+        _ -> defaultCase f
+ 
+@@ -1440,6 +1524,12 @@ uncurryType = go [] [] []
+   where
+     go tvbs ctxt args (AppT (AppT ArrowT t1) t2) = go tvbs ctxt (t1:args) t2
+     go tvbs ctxt args (ForallT tvbs' ctxt' t)    = go (tvbs++tvbs') (ctxt++ctxt') args t
++#if MIN_VERSION_template_haskell(2,17,0)
++    go tvbs ctxt args (AppT (AppT (AppT MulArrowT _) t1) t2) = go tvbs ctxt (t1:args) t2
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++    go tvbs ctxt args (ForallMatchT _ t)         = go tvbs ctxt args t
++#endif
+     go tvbs ctxt args t                          = (tvbs, ctxt, reverse args :|- t)
+ 
+ -- Reconstruct a function type from its type variable binders, context,
+@@ -1501,6 +1591,16 @@ unravelType (ForallVisT tvbs ty) =
+   let (args, res) = unravelType ty in
+   (FAForalls (ForallVis tvbs) args, res)
+ #endif
++#if MIN_VERSION_template_haskell(2,25,0)
++unravelType (ForallMatchT _ ty) =
++  unravelType ty
++unravelType (ForEachT BndrReq nm dom ty) =
++  let (args, res) = unravelType (applySubstitution (Map.singleton nm (VarT nm)) ty) in
++  (FAForalls (ForallVis [kindedTV nm dom]) args, res)
++unravelType (ForEachT BndrInvis nm dom ty) =
++  let (args, res) = unravelType (applySubstitution (Map.singleton nm (VarT nm)) ty) in
++  (FAForalls (ForallInvis [kindedTVSpecified nm dom]) args, res)
++#endif
+ unravelType t = (FANil, t)
+ 
+ -- | Reconstruct an arrow 'Type' from its argument and result types.
+@@ -1665,6 +1765,20 @@ resolveInfixT (PromotedInfixT l o r)
+ resolveInfixT t@PromotedUInfixT{}
+                                 = resolveInfixT =<< resolveInfixT1 (gatherUInfixT t)
+ #endif
++#if MIN_VERSION_template_haskell(2,25,0)
++resolveInfixT (ForallMatchT ma t) =
++  ForallMatchT <$> resolveInfixT ma <*> resolveInfixT t
++resolveInfixT (ForEachT vis nm dom t) =
++  ForEachT vis nm <$> resolveInfixT dom <*> resolveInfixT t
++resolveInfixT (CaseT scrut alts) =
++  CaseT <$> resolveInfixT scrut
++        <*> mapM (\(TypeCaseAlt p r) ->
++                   TypeCaseAlt <$> resolveInfixT p <*> resolveInfixT r) alts
++resolveInfixT (LetT nm rhs body) =
++  LetT nm <$> resolveInfixT rhs <*> resolveInfixT body
++resolveInfixT (LamT nms body) =
++  LamT nms <$> resolveInfixT body
++#endif
+ resolveInfixT t                 = return t
+ 
+ gatherUInfixT :: Type -> InfixList
+@@ -1831,6 +1945,20 @@ freeVariablesWellScoped tys =
+ #if MIN_VERSION_template_haskell(2,16,0)
+           go_ty (ForallVisT tvbs t) =
+             foldr (\tvb -> Map.delete (tvName tvb)) (go_ty t) tvbs
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++          go_ty (ForallMatchT ma t) =
++            go_ty ma `mappend` go_ty t
++          go_ty (ForEachT _ nm dom t) =
++            go_ty dom `mappend` Map.delete nm (go_ty t)
++          go_ty (CaseT scrut alts) =
++            go_ty scrut `mappend`
++            foldMap (\(TypeCaseAlt pat rhs) ->
++              foldr Map.delete (go_ty pat `mappend` go_ty rhs) (freeVariables pat)) alts
++          go_ty (LetT nm rhs body) =
++            go_ty rhs `mappend` Map.delete nm (go_ty body)
++          go_ty (LamT nms body) =
++            foldr Map.delete (go_ty body) nms
+ #endif
+           go_ty _ = mempty
+ 
+@@ -1938,6 +2066,26 @@ instance TypeSubstitution Type where
+                          = PromotedInfixT (go l) c (go r)
+       go (PromotedUInfixT l c r)
+                          = PromotedUInfixT (go l) c (go r)
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++      go (ForallMatchT ma t) =
++        ForallMatchT (go ma) (go t)
++      go (ForEachT vis nm dom t) =
++        let (subst', nm') = substBoundName IndexVarT subst nm in
++        ForEachT vis nm' (go dom) (applySubstitution subst' t)
++      go (IndexVarT v) =
++        Map.findWithDefault (IndexVarT v) v subst
++      go (CaseT scrut alts) =
++        CaseT (go scrut)
++              (map (\(TypeCaseAlt pat rhs) ->
++                     let patSubst = foldl' (flip Map.delete) subst (freeVariables pat)
++                     in TypeCaseAlt pat (applySubstitution patSubst rhs)) alts)
++      go (LetT nm rhs body) =
++        let (subst', nm') = substBoundName VarT subst nm in
++        LetT nm' (go rhs) (applySubstitution subst' body)
++      go (LamT nms body) =
++        let (subst', nms') = mapAccumL (substBoundName VarT) subst nms in
++        LamT nms' (applySubstitution subst' body)
+ #endif
+       go t               = t
+ 
+@@ -1968,6 +2116,21 @@ instance TypeSubstitution Type where
+                     -> freeVariables l `union` freeVariables r
+       PromotedUInfixT l _ r
+                     -> freeVariables l `union` freeVariables r
++#endif
++#if MIN_VERSION_template_haskell(2,25,0)
++      ForallMatchT ma t'
++                    -> freeVariables ma `union` freeVariables t'
++      ForEachT _ nm dom t'
++                    -> freeVariables dom `union` (freeVariables t' \\ [nm])
++      IndexVarT v   -> [v]
++      CaseT scrut alts
++                    -> freeVariables scrut `union`
++                       foldr union []
++                         [ freeVariables rhs \\ freeVariables pat
++                         | TypeCaseAlt pat rhs <- alts ]
++      LetT nm rhs body
++                    -> freeVariables rhs `union` (freeVariables body \\ [nm])
++      LamT nms body -> freeVariables body \\ nms
+ #endif
+       _             -> []
+     where
+@@ -2030,6 +2193,27 @@ substTyVarBndr subst tvb
+     bump :: Name -> Name
+     bump n = mkName $ 'f':nameBase n
+ 
++#if MIN_VERSION_template_haskell(2,25,0)
++substBoundName :: (Name -> Type) -> Map Name Type -> Name -> (Map Name Type, Name)
++substBoundName mkVar subst nm
++  | nm `Map.member` subst
++  = (Map.delete nm subst, nm)
++  | nm `Set.notMember` substRangeFVs
++  = (subst, nm)
++  | otherwise
++  = let nm' = evade nm in
++    (Map.insert nm (mkVar nm') subst, nm')
++  where
++    substRangeFVs :: Set Name
++    substRangeFVs = Set.fromList $ freeVariables $ Map.elems subst
++
++    evade :: Name -> Name
++    evade n | n `Set.member` substRangeFVs
++            = evade $ mkName ('f' : nameBase n)
++            | otherwise
++            = n
++#endif
++
+ -- | Substitutes into the kinds of type variable binders. This is slightly more
+ -- efficient than 'substTyVarBndrs', but at the expense of not avoiding
+ -- capture. Only use this function in situations where you know that none of
+diff --git a/th-abstraction.cabal b/th-abstraction.cabal
+index 9c1959b..2678cae 100644
+--- a/th-abstraction.cabal
++++ b/th-abstraction.cabal
+@@ -28,7 +28,7 @@ library
+                        Language.Haskell.TH.Datatype.TyVarBndr
+   other-modules:       Language.Haskell.TH.Datatype.Internal
+   build-depends:       base             >=4.9   && <5,
+-                       template-haskell >=2.11  && <2.25,
++                       template-haskell >=2.11  && <2.26,
+                        containers       >=0.4   && <0.9
+   hs-source-dirs:      src
+   default-language:    Haskell2010

@@ -3,4 +3,4 @@ subdir = "dependent-obs-eq"
 
 [github]
 repo = "TharkunAB/dependent-plugins"
-rev = "0a81a0913714703f9d44f8ee91df10c98f3d2160"
+rev = "a788e8b8d84bd2b5f1d8f209ea932c8c6f9b8021"

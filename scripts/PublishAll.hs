@@ -448,6 +448,38 @@ normalizeTarball srcTarGz dstTarGz ts =
         packDeterministicTarGz tmpDir topDir dstTarGz ts
         pure cabalBytes
 
+-- | Ensure the top-level @version:@ field in a @.cabal@ file matches @targetVer@.
+ensureCabalVersion :: FilePath -> String -> IO ()
+ensureCabalVersion pkgRoot targetVer = do
+    cabalPath <- findSingleCabal pkgRoot
+    raw <- BS.readFile cabalPath
+    let txt = decodeUtf8Lossy raw
+    (_, curVer) <- parseCabalIdentity txt cabalPath
+    when (curVer /= targetVer) $ do
+        let rewriteLine (done, acc) ln
+                | done = (True, ln : acc)
+                | otherwise =
+                    let (hasCr, core) =
+                            case reverse ln of
+                                ('\r' : revCore) -> (True, reverse revCore)
+                                _ -> (False, ln)
+                        lead = takeWhile isSpace core
+                        rest = drop (length lead) core
+                     in if null lead
+                            then case break (== ':') rest of
+                                (lhs, ':' : rhs)
+                                    | map toLower (trim lhs) == "version" ->
+                                        let pad = takeWhile isSpace rhs
+                                            sep = if null pad then " " else pad
+                                            rebuilt = lhs ++ ":" ++ sep ++ targetVer ++ (if hasCr then "\r" else "")
+                                         in (True, rebuilt : acc)
+                                _ -> (False, ln : acc)
+                            else (False, ln : acc)
+            (replaced, revLines) = foldl' rewriteLine (False, []) (lines txt)
+        unless replaced $
+            die ("Failed to rewrite version field to " ++ targetVer ++ " in " ++ cabalPath)
+        writeFile cabalPath (unlines (reverse revLines))
+
 -- | Pack an unpacked and patched package directory as @<name>-<ver>.tar.gz@.
 packDirectoryAsSdist :: FilePath -> String -> String -> FilePath -> UTCTime -> IO ByteString
 packDirectoryAsSdist pkgRoot pkgNm pkgVer dstTarGz ts =
@@ -569,9 +601,24 @@ data BuiltCompanion = BuiltCompanion
     { bcSpec :: CompanionSpec
     , bcRepoPath :: FilePath
     , bcUseGitArchive :: Bool
+    , bcUnpackTarballs :: Bool
     , bcPackages :: [BuiltPackage]
     }
     deriving (Eq, Show)
+
+-- | Check whether @_sources/<pkg>/@ declares an overlay version strictly newer than @curVer@.
+hasHigherOverlayVersion :: FilePath -> String -> String -> IO Bool
+hasHigherOverlayVersion sourcesDir pNm curVer = do
+    let pDir = sourcesDir </> pNm
+    hasDir <- doesDirectoryExist pDir
+    if not hasDir
+        then pure False
+        else do
+            vers <- listDirectory pDir
+            flags <- forM vers $ \v -> do
+                hasMf <- doesFileExist (pDir </> v </> "meta.toml")
+                pure (hasMf && parseVersionComponents v > parseVersionComponents curVer)
+            pure (or flags)
 
 -- | Package companion repositories declared in @manifest.toml@.
 buildCompanions ::
@@ -628,24 +675,42 @@ buildCompanions repoRoot specs distDir sourcesDir includeOpt allowDirty writeMet
                                                     then pure []
                                                     else die ("Missing subdir " ++ subdir ++ " in " ++ srcRepo)
                                             else do
-                                                mSubCommit <-
-                                                    if subdir == "."
-                                                        then pure mCommit
-                                                        else parseGitCommitInfo srcRepo (Just subdir)
-                                                let mRev = repoRev
-                                                    ts = maybe repoTs snd mSubCommit
-                                                pkg <- runCabalSdistIsolated pkgDir distDir ts
-                                                putStrLn ("[companion] packaged " ++ pkgName pkg ++ "-" ++ pkgVersion pkg)
-                                                when writeMeta $
-                                                    writeCompanionMeta sourcesDir (pkgName pkg) (pkgVersion pkg) ts (compGithubRepo spec) mRev subdir
-                                                pure [pkg]
-                                    pure [BuiltCompanion spec srcRepo useArchive pkgs | not (null pkgs)]
+                                                cabalFile <- findSingleCabal pkgDir
+                                                cabalText <- readFile cabalFile
+                                                (pNm, pVer) <- parseCabalIdentity cabalText cabalFile
+                                                superseded <- hasHigherOverlayVersion sourcesDir pNm pVer
+                                                if superseded
+                                                    then do
+                                                        putStrLn
+                                                            ( "[companion] deferring "
+                                                                ++ pNm
+                                                                ++ "-"
+                                                                ++ pVer
+                                                                ++ " to newer _sources/"
+                                                                ++ pNm
+                                                                ++ "/* overlay"
+                                                            )
+                                                        pure [BuiltPackage pNm pVer "" BS.empty defaultEpoch]
+                                                    else do
+                                                        mSubCommit <-
+                                                            if subdir == "."
+                                                                then pure mCommit
+                                                                else parseGitCommitInfo srcRepo (Just subdir)
+                                                        let mRev = repoRev
+                                                            ts = maybe repoTs snd mSubCommit
+                                                        pkg <- runCabalSdistIsolated pkgDir distDir ts
+                                                        putStrLn ("[companion] packaged " ++ pkgName pkg ++ "-" ++ pkgVersion pkg)
+                                                        when writeMeta $
+                                                            writeCompanionMeta sourcesDir (pkgName pkg) (pkgVersion pkg) ts (compGithubRepo spec) mRev subdir
+                                                        pure [pkg]
+                                    pure [BuiltCompanion spec srcRepo useArchive False pkgs | not (null pkgs)]
     let groups = concat builtGroups
         pkgMap =
             Map.fromList
                 [ ((pkgName pkg, pkgVersion pkg), pkg)
                 | grp <- groups
                 , pkg <- bcPackages grp
+                , not (null (pkgTarball pkg))
                 ]
     pure (pkgMap, groups)
 
@@ -822,9 +887,18 @@ buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir 
                     hasOldSrc <- doesDirectoryExist workSrc
                     when hasOldSrc $ removeDirectoryRecursive workSrc
                     createDirectoryIfMissing True workBase
-                    if bcUseGitArchive bc
-                        then extractGitHead (bcRepoPath bc) workSrc
-                        else copyCleanWorktree (bcRepoPath bc) workSrc
+                    pkgSubdirs <-
+                        if bcUnpackTarballs bc
+                            then do
+                                createDirectoryIfMissing True workSrc
+                                forM_ pkgs $ \pkg ->
+                                    runCmd Nothing "tar" ["-xzf", pkgTarball pkg, "-C", workSrc]
+                                pure [pkgName p ++ "-" ++ pkgVersion p | p <- pkgs]
+                            else do
+                                if bcUseGitArchive bc
+                                    then extractGitHead (bcRepoPath bc) workSrc
+                                    else copyCleanWorktree (bcRepoPath bc) workSrc
+                                pure (compSubdirs spec)
                     let freezePath = workSrc </> "cabal.project.freeze"
                         localProjPath = workSrc </> "cabal.project.local"
                     hasFreeze <- doesFileExist freezePath
@@ -835,7 +909,7 @@ buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir 
                         (workSrc </> "cabal.project")
                         ( unlines $
                             ["packages:"]
-                                ++ map ("  " ++) (compSubdirs spec)
+                                ++ map ("  " ++) pkgSubdirs
                                 ++ [ ""
                                    , "repository head.hackage.ghc.haskell.org"
                                    , "  url: https://ghc.gitlab.haskell.org/head.hackage/"
@@ -1015,12 +1089,26 @@ buildSubtrees repoRoot specs distDir sourcesDir writeMeta = do
             then pure []
             else do
                 mCommit <- parseGitCommitInfo repoRoot (Just (subPath spec))
-                let ts = maybe defaultEpoch snd mCommit
+                let fallbackTs = maybe defaultEpoch snd mCommit
                 withTempDir ("subtree-" ++ subName spec) $ \tmpDir -> do
                     let workRoot = tmpDir </> "src"
                     copyCleanWorktree subtreeDir workRoot
                     forM (subSubdirs spec) $ \subdir -> do
                         let pkgDir = if subdir == "." then workRoot else workRoot </> subdir
+                        cabalFile <- findSingleCabal pkgDir
+                        cabalText <- readFile cabalFile
+                        (pNm, pVer) <- parseCabalIdentity cabalText cabalFile
+                        let existingMeta = sourcesDir </> pNm </> pVer </> "meta.toml"
+                        hasExisting <- doesFileExist existingMeta
+                        ts <-
+                            if hasExisting
+                                then do
+                                    doc <- parseTomlFile existingMeta
+                                    pure (fromMaybe fallbackTs (getStr "timestamp" (tomlTop doc) >>= parseIsoUtc))
+                                else do
+                                    nowUtc <- getCurrentTime
+                                    let nowSec = fromMaybe nowUtc (parseIsoUtc (formatUtcToml nowUtc))
+                                    pure (max fallbackTs nowSec)
                         pkg <- runCabalSdistIsolated pkgDir distDir ts
                         putStrLn ("[subtree] packaged " ++ pkgName pkg ++ "-" ++ pkgVersion pkg ++ " from " ++ subPath spec)
                         when writeMeta $ do
@@ -1124,6 +1212,7 @@ buildExternalSources sourcesDir cacheDir distDir alreadyBuilt = do
                                                 cabalTarget <- findSingleCabal pkgRoot
                                                 copyFile (revisionsDir </> latestRev) cabalTarget
                                             [] -> pure ()
+                                    ensureCabalVersion pkgRoot pkgVer
                                     pkg <-
                                         if isGithub
                                             then runCabalSdistIsolated pkgRoot distDir ts
@@ -1135,7 +1224,7 @@ buildExternalSources sourcesDir cacheDir distDir alreadyBuilt = do
                                     pure [((pkgName pkg, pkgVersion pkg), pkg)]
             pure (Map.fromList (concat pairs))
   where
-    resolveArchive pkgNm pkgVer metaFile doc =
+    resolveArchive pkgNm _pkgVer metaFile doc =
         case getStr "url" (tomlTop doc) of
             Just url
                 | "file://" `isPrefixOf` url ->
@@ -1146,7 +1235,8 @@ buildExternalSources sourcesDir cacheDir distDir alreadyBuilt = do
                     mCabal <-
                         if "https://hackage.haskell.org/package/" `isPrefixOf` url
                             then do
-                                let cabalUrl = "https://hackage.haskell.org/package/" ++ pkgNm ++ "-" ++ pkgVer ++ "/" ++ pkgNm ++ ".cabal"
+                                let upstreamId = takeFileName (dropTrailingPathSeparator (takeDirectory url))
+                                    cabalUrl = "https://hackage.haskell.org/package/" ++ upstreamId ++ "/" ++ pkgNm ++ ".cabal"
                                 Just <$> downloadCached cabalUrl dlDir
                             else pure Nothing
                     pure (arch, False, mCabal)
@@ -1432,6 +1522,19 @@ enrichPackage repoDir sourcesDir compGhRepos compKeys pkg = do
     tailsList [] = [[]]
     tailsList xs@(_ : rest) = xs : tailsList rest
 
+-- | Parse a dotted version string into numeric components for version ordering.
+parseVersionComponents :: String -> ([Int], String)
+parseVersionComponents ver =
+    let splitDots [] = [""]
+        splitDots ('.' : rest) = "" : splitDots rest
+        splitDots (c : rest) =
+            case splitDots rest of
+                (h : t) -> (c : h) : t
+                [] -> [[c]]
+        parts = splitDots ver
+        nums = [read p | p <- parts, not (null p), all isDigit p]
+     in (nums, ver)
+
 -- | Canonical display order for the Featured Dependent Haskell section.
 featuredSortKey :: IndexPkg -> (Int, String)
 featuredSortKey ip =
@@ -1446,11 +1549,13 @@ featuredSortKey ip =
             "dependent-mtl" -> 7
             "dependent-stm" -> 8
             "dependent-obs-eq" -> 9
-            "dependent-proof-search" -> 10
-            "dependent-liquid-haskell-plugin" -> 11
-            "dependent-eqsat" -> 12
-            "core-eqsat-plugin" -> 13
-            "cfta" -> 14
+            "dependent-ott" -> 10
+            "dependent-xtt" -> 11
+            "dependent-proof-search" -> 12
+            "dependent-liquid-haskell-plugin" -> 13
+            "dependent-eqsat" -> 14
+            "core-eqsat-plugin" -> 15
+            "cfta" -> 16
             _ -> 99
      in (rank, nm)
 
@@ -1466,7 +1571,12 @@ writeIndexHtml ::
 writeIndexHtml repoDir sourcesDir companionSpecs compKeys packages rootKeys = do
     builtAt <- getCurrentTime
     let compGhRepos = Set.fromList (mapMaybe compGithubRepo companionSpecs)
-    enriched <- forM packages (enrichPackage repoDir sourcesDir compGhRepos compKeys)
+        latestPackages =
+            sortOn pkgName . Map.elems $
+                Map.fromListWith
+                    (\pNew pOld -> if parseVersionComponents (pkgVersion pNew) >= parseVersionComponents (pkgVersion pOld) then pNew else pOld)
+                    [(pkgName p, p) | p <- packages]
+    enriched <- forM latestPackages (enrichPackage repoDir sourcesDir compGhRepos compKeys)
     let featured = sortOn featuredSortKey (filter ipIsDependent enriched)
         totalCount = length enriched
         depCount = length featured
@@ -2369,10 +2479,27 @@ main = do
 
             let allPkgs = Map.union extPkgs builtSoFar
                 ordered = sortOn (\p -> (pkgName p, pkgVersion p)) (Map.elems allPkgs)
+                extLatestByPkg =
+                    Map.fromListWith
+                        (\pNew pOld -> if parseVersionComponents (pkgVersion pNew) >= parseVersionComponents (pkgVersion pOld) then pNew else pOld)
+                        [(pkgName p, p) | p <- Map.elems extPkgs]
+                upgradedComps =
+                    [ let pkgs' =
+                            [ case Map.lookup (pkgName p) extLatestByPkg of
+                                Just extP
+                                    | parseVersionComponents (pkgVersion extP) > parseVersionComponents (pkgVersion p) ->
+                                        extP
+                                _ -> p
+                            | p <- bcPackages bc
+                            ]
+                          changed = pkgs' /= bcPackages bc
+                       in bc{bcUnpackTarballs = bcUnpackTarballs bc || changed, bcPackages = pkgs'}
+                    | bc <- builtComps
+                    ]
                 docsHook localPkgRepo =
                     buildCompanionHaddocks
                         repoRoot
-                        builtComps
+                        upgradedComps
                         localPkgRepo
                         cacheDir
                         distDocsDir

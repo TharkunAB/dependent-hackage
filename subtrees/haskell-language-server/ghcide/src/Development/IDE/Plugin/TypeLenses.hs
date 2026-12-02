@@ -351,7 +351,11 @@ gblBindingType _ _ = pure Nothing
 pprPatSynTypeWithoutForalls :: PatSyn -> SDoc
 pprPatSynTypeWithoutForalls p = pprPatSynType pWithoutTypeVariables
   where
+#if MIN_VERSION_ghc(10,1,0)
+    pWithoutTypeVariables = mkPatSyn name declared_infix [] ([], req_theta) ([], prov_theta) orig_args' orig_res_ty matcher builder field_labels
+#else
     pWithoutTypeVariables = mkPatSyn name declared_infix ([], req_theta) ([], prov_theta) orig_args' orig_res_ty matcher builder field_labels
+#endif
     (_univ_tvs, req_theta, _ex_tvs, prov_theta, orig_args, orig_res_ty) = patSynSig p
     name = patSynName p
     declared_infix = patSynIsInfix p

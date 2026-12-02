@@ -1,0 +1,41 @@
+--- a/src/Language/Haskell/TH/Datatype.hs
++++ b/src/Language/Haskell/TH/Datatype.hs
+@@ -1085 +1085 @@
+-        ForEachT _ nm dom t ->
++        ForEachT _ nm _ dom t ->
+@@ -1414,2 +1414,3 @@
+-       ForEachT vis nm dom body ->
+-         ForEachT vis nm `fmap` resolveTypeSynonyms dom
++       ForEachT vis nm mult dom body ->
++         ForEachT vis nm `fmap` resolveTypeSynonyms mult
++                         `ap`   resolveTypeSynonyms dom
+@@ -1597 +1598 @@
+-unravelType (ForEachT BndrReq nm dom ty) =
++unravelType (ForEachT Nothing nm _ dom ty) =
+@@ -1600 +1601 @@
+-unravelType (ForEachT BndrInvis nm dom ty) =
++unravelType (ForEachT (Just specificity) nm _ dom ty) =
+@@ -1602 +1603 @@
+-  (FAForalls (ForallInvis [kindedTVSpecified nm dom]) args, res)
++  (FAForalls (ForallInvis [KindedTV nm specificity dom]) args, res)
+@@ -1771,2 +1772,2 @@
+-resolveInfixT (ForEachT vis nm dom t) =
+-  ForEachT vis nm <$> resolveInfixT dom <*> resolveInfixT t
++resolveInfixT (ForEachT vis nm mult dom t) =
++  ForEachT vis nm <$> resolveInfixT mult <*> resolveInfixT dom <*> resolveInfixT t
+@@ -1952,2 +1953,2 @@
+-          go_ty (ForEachT _ nm dom t) =
+-            go_ty dom `mappend` Map.delete nm (go_ty t)
++          go_ty (ForEachT _ nm mult dom t) =
++            go_ty mult `mappend` go_ty dom `mappend` Map.delete nm (go_ty t)
+@@ -2073 +2074 @@
+-      go (ForEachT vis nm dom t) =
++      go (ForEachT vis nm mult dom t) =
+@@ -2075 +2076 @@
+-        ForEachT vis nm' (go dom) (applySubstitution subst' t)
++        ForEachT vis nm' (go mult) (go dom) (applySubstitution subst' t)
+@@ -2123,2 +2124,2 @@
+-      ForEachT _ nm dom t'
+-                    -> freeVariables dom `union` (freeVariables t' \\ [nm])
++      ForEachT _ nm mult dom t'
++                    -> freeVariables mult `union` freeVariables dom `union` (freeVariables t' \\ [nm])
