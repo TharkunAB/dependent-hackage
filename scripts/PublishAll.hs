@@ -632,7 +632,7 @@ buildCompanions repoRoot specs distDir sourcesDir includeOpt allowDirty writeMet
                                                     if subdir == "."
                                                         then pure mCommit
                                                         else parseGitCommitInfo srcRepo (Just subdir)
-                                                let mRev = maybe repoRev (Just . fst) mSubCommit
+                                                let mRev = repoRev
                                                     ts = maybe repoTs snd mSubCommit
                                                 pkg <- runCabalSdistIsolated pkgDir distDir ts
                                                 putStrLn ("[companion] packaged " ++ pkgName pkg ++ "-" ++ pkgVersion pkg)

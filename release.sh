@@ -204,10 +204,12 @@ while IFS= read -r -d '' f; do
   rel="${f#"${REPO_DIR}/"}"
   public_url="${PUBLIC_ROOT}${rel}"
   local_size=$(stat -c '%s' "$f")
+  local_md5=$(md5sum "$f" | awk '{print $1}')
   if [[ "$FORCE" -eq 0 ]] && remote_headers=$(curl -fsSI "$public_url" 2>/dev/null); then
     remote_size=$(awk 'tolower($1) == "content-length:" { gsub("\r", "", $2); print $2 }' <<<"$remote_headers" | tail -n 1)
-    if [[ "$remote_size" == "$local_size" ]]; then
-      echo "Skipping unchanged tarball $public_url (${local_size} bytes; pass --force to overwrite)."
+    remote_etag=$(awk 'tolower($1) == "etag:" { val = $2; gsub(/[\r"]/, "", val); sub(/^W\//, "", val); print tolower(val) }' <<<"$remote_headers" | tail -n 1)
+    if [[ "$remote_size" == "$local_size" && ( -z "$remote_etag" || "$remote_etag" == "$local_md5" ) ]]; then
+      echo "Skipping unchanged tarball $public_url (${local_size} bytes, md5=${local_md5:0:12}; pass --force to overwrite)."
       continue
     fi
   fi

@@ -1,6 +1,6 @@
-timestamp = 2026-12-02T02:22:41Z
+timestamp = 2026-12-02T11:21:00Z
 subdir = "dependent-containers"
 
 [github]
 repo = "TharkunAB/dependent-libraries"
-rev = "ebf499691c3861e073dac7a79ad44007e8ffc6eb"
+rev = "ac8fee88550f105de31e507d507d646b3dea8cae"
