@@ -11,15 +11,16 @@ module Main (main) where
 
 import Control.Exception (bracket)
 import Control.Monad (filterM, forM, forM_, unless, when)
+import Data.Bits (shiftL, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
-import Data.Char (isAlphaNum, isDigit, isSpace, toLower)
+import Data.Char (chr, isAlphaNum, isDigit, isSpace, toLower)
 import Data.List (isPrefixOf, isSuffixOf, sort, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import qualified Data.Set as Set
-import Data.Time.Clock (UTCTime)
+import Data.Time.Clock (UTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (POSIXTime, utcTimeToPOSIXSeconds)
 import Data.Time.Format (defaultTimeLocale, formatTime, parseTimeM)
 import System.Directory (
@@ -1184,60 +1185,1024 @@ renderCabalSnippet rootKeys =
                    , "--   url: file+noindex:///path/to/dependent-hackage/_repo/package"
                    ]
 
--- | Write a static HTML index listing the published overlay packages and optional Haddock links.
-writeIndexHtml :: FilePath -> [BuiltPackage] -> [String] -> IO ()
-writeIndexHtml repoDir packages rootKeys = do
-    rows <- forM packages $ \p -> do
-        let pkgId = pkgName p ++ "-" ++ pkgVersion p
-            docsIdx = repoDir </> "package" </> pkgId </> "docs" </> "index.html"
-        hasDocs <- doesFileExist docsIdx
-        let docsLink =
-                if hasDocs
-                    then ", <a href=\"package/" ++ pkgId ++ "/docs/\">docs</a>"
-                    else ""
-        pure $
-            "      <li><code>"
-                ++ pkgId
-                ++ "</code> (<a href=\"package/"
-                ++ pkgId
-                ++ ".tar.gz\">tarball</a>"
-                ++ docsLink
-                ++ ", "
-                ++ formatUtcToml (pkgTimestamp p)
-                ++ ")</li>"
-    let keyLines = map ("    " ++) rootKeys
+-- | Enriched package metadata used to render @_repo/index.html@.
+data IndexPkg = IndexPkg
+    { ipPkg :: BuiltPackage
+    , ipSynopsis :: String
+    , ipCategory :: String
+    , ipHasDocs :: Bool
+    , ipIsDependent :: Bool
+    , ipOriginTag :: String
+    , ipSourceUrl :: String
+    }
+    deriving (Eq, Show)
+
+-- | Decode UTF-8 bytes into a 'String', replacing malformed sequences with U+FFFD.
+decodeUtf8Lossy :: ByteString -> String
+decodeUtf8Lossy = go . BS.unpack
+  where
+    go [] = []
+    go (b0 : rest)
+        | b0 < 0x80 = chr (fromIntegral b0) : go rest
+        | b0 >= 0xC2
+        , b0 <= 0xDF
+        , (b1 : rest1) <- rest
+        , isCont b1 =
+            let cp = ((fromIntegral b0 .&. 0x1F) `shiftL` 6) .|. (fromIntegral b1 .&. 0x3F)
+             in chr cp : go rest1
+        | b0 >= 0xE0
+        , b0 <= 0xEF
+        , (b1 : b2 : rest2) <- rest
+        , isCont b1
+        , isCont b2 =
+            let cp =
+                    ((fromIntegral b0 .&. 0x0F) `shiftL` 12)
+                        .|. ((fromIntegral b1 .&. 0x3F) `shiftL` 6)
+                        .|. (fromIntegral b2 .&. 0x3F)
+             in if cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF)
+                    then chr cp : go rest2
+                    else '\xFFFD' : go rest
+        | b0 >= 0xF0
+        , b0 <= 0xF4
+        , (b1 : b2 : b3 : rest3) <- rest
+        , isCont b1
+        , isCont b2
+        , isCont b3 =
+            let cp =
+                    ((fromIntegral b0 .&. 0x07) `shiftL` 18)
+                        .|. ((fromIntegral b1 .&. 0x3F) `shiftL` 12)
+                        .|. ((fromIntegral b2 .&. 0x3F) `shiftL` 6)
+                        .|. (fromIntegral b3 .&. 0x3F)
+             in if cp >= 0x10000 && cp <= 0x10FFFF
+                    then chr cp : go rest3
+                    else '\xFFFD' : go rest
+        | otherwise = '\xFFFD' : go rest
+
+    isCont w = (w .&. 0xC0) == 0x80
+
+data CabalFieldScan
+    = ScanFields (Maybe (String, [String]))
+    | ScanDone
+
+-- | Extract top-level @key: value@ fields (including continuation lines) from @.cabal@ bytes.
+parseCabalTopFields :: ByteString -> Map String String
+parseCabalTopFields cabalBytes =
+    finalize (foldl' step (Map.empty, ScanFields Nothing) (lines (decodeUtf8Lossy cabalBytes)))
+  where
+    finalize (acc, ScanFields (Just (k, chunks))) = Map.insert k (collapse chunks) acc
+    finalize (acc, _) = acc
+
+    collapse = unwords . words . unlines . reverse
+
+    isSectionHeader low =
+        any
+            (\kw -> low == kw || (kw ++ " ") `isPrefixOf` low)
+            [ "library"
+            , "executable"
+            , "test-suite"
+            , "benchmark"
+            , "foreign-library"
+            , "common"
+            , "flag"
+            , "source-repository"
+            ]
+
+    step (acc, ScanDone) _ = (acc, ScanDone)
+    step (acc, ScanFields mCur) rawLine =
+        let strippedRight = reverse (dropWhile (== '\r') (reverse rawLine))
+            leadingSpaces = length (takeWhile isSpace strippedRight)
+            content = drop leadingSpaces strippedRight
+         in if null content || "--" `isPrefixOf` content
+                then (acc, ScanFields mCur)
+                else
+                    if leadingSpaces > 0
+                        then case mCur of
+                            Just (k, chunks) ->
+                                let piece = if content == "." then " " else content
+                                 in (acc, ScanFields (Just (k, piece : chunks)))
+                            Nothing -> (acc, ScanFields Nothing)
+                        else
+                            let acc' = finalize (acc, ScanFields mCur)
+                                low = map toLower content
+                             in if isSectionHeader low
+                                    then (acc', ScanDone)
+                                    else case break (== ':') content of
+                                        (lhs, ':' : rhs) ->
+                                            let k = map toLower (trim lhs)
+                                                v = trim rhs
+                                             in (acc', ScanFields (Just (k, [v | not (null v)])))
+                                        _ -> (acc', ScanFields Nothing)
+
+-- | Escape special characters for safe embedding in HTML text and double-quoted attributes.
+escapeHtml :: String -> String
+escapeHtml = concatMap esc
+  where
+    esc '&' = "&amp;"
+    esc '<' = "&lt;"
+    esc '>' = "&gt;"
+    esc '"' = "&quot;"
+    esc '\'' = "&#39;"
+    esc c = [c]
+
+-- | Enrich a 'BuiltPackage' with @.cabal@ synopsis/category, Haddock status, and GitHub source URL.
+enrichPackage ::
+    FilePath ->
+    FilePath ->
+    Set.Set String ->
+    Set.Set (String, String) ->
+    BuiltPackage ->
+    IO IndexPkg
+enrichPackage repoDir sourcesDir compGhRepos compKeys pkg = do
+    let pkgId = pkgName pkg ++ "-" ++ pkgVersion pkg
+        fields = parseCabalTopFields (pkgCabalBytes pkg)
+        synopsis = Map.findWithDefault "" "synopsis" fields
+        category = Map.findWithDefault "" "category" fields
+        docsIdx = repoDir </> "package" </> pkgId </> "docs" </> "index.html"
+        metaFile = sourcesDir </> pkgName pkg </> pkgVersion pkg </> "meta.toml"
+    hasDocs <- doesFileExist docsIdx
+    hasMeta <- doesFileExist metaFile
+    (isDep, originTag, sourceUrl) <-
+        if not hasMeta
+            then do
+                let inComp = Set.member (pkgName pkg, pkgVersion pkg) compKeys
+                pure
+                    ( inComp
+                    , if inComp then classifyDep category else "Overlay"
+                    , "https://github.com/TharkunAB/dependent-hackage"
+                    )
+            else do
+                doc <- parseTomlFile metaFile
+                let top = tomlTop doc
+                    subdir = fromMaybe "." (getStr "subdir" top)
+                case Map.lookup "github" (tomlTables doc) >>= getStr "repo" of
+                    Just ghRepo -> do
+                        let isComp =
+                                Set.member (pkgName pkg, pkgVersion pkg) compKeys
+                                    || Set.member ghRepo compGhRepos
+                            ghUrl =
+                                if null subdir || subdir == "."
+                                    then "https://github.com/" ++ ghRepo
+                                    else "https://github.com/" ++ ghRepo ++ "/tree/main/" ++ subdir
+                        pure
+                            ( isComp
+                            , if isComp then classifyDep category else "GitHub"
+                            , ghUrl
+                            )
+                    Nothing ->
+                        case getStr "subtree" top of
+                            Just subRel ->
+                                pure
+                                    ( False
+                                    , "Subtree"
+                                    , "https://github.com/TharkunAB/dependent-hackage/tree/main/" ++ subRel
+                                    )
+                            Nothing ->
+                                pure
+                                    ( False
+                                    , "Patch"
+                                    , "https://github.com/TharkunAB/dependent-hackage/tree/main/_sources/"
+                                        ++ pkgName pkg
+                                        ++ "/"
+                                        ++ pkgVersion pkg
+                                    )
+    pure
+        IndexPkg
+            { ipPkg = pkg
+            , ipSynopsis = synopsis
+            , ipCategory = category
+            , ipHasDocs = hasDocs
+            , ipIsDependent = isDep
+            , ipOriginTag = originTag
+            , ipSourceUrl = sourceUrl
+            }
+  where
+    classifyDep cat =
+        if "plugin" `isSubstrCi` cat
+            then "Compiler Plugin"
+            else "Core Library"
+    isSubstrCi needle hay =
+        let nLow = map toLower needle
+            hLow = map toLower hay
+         in any (nLow `isPrefixOf`) (tailsList hLow)
+    tailsList [] = [[]]
+    tailsList xs@(_ : rest) = xs : tailsList rest
+
+-- | Canonical display order for the Featured Dependent Haskell section.
+featuredSortKey :: IndexPkg -> (Int, String)
+featuredSortKey ip =
+    let nm = pkgName (ipPkg ip)
+        rank = case nm of
+            "dependent-base" -> 1
+            "dependent-math" -> 2
+            "dependent-containers" -> 3
+            "dependent-linear" -> 4
+            "dependent-array" -> 5
+            "dependent-transformers" -> 6
+            "dependent-mtl" -> 7
+            "dependent-stm" -> 8
+            "dependent-obs-eq" -> 9
+            "dependent-proof-search" -> 10
+            "dependent-liquid-haskell-plugin" -> 11
+            _ -> 99
+     in (rank, nm)
+
+-- | Write a Hackage-style static HTML landing page listing featured packages, setup, and directory.
+writeIndexHtml ::
+    FilePath ->
+    FilePath ->
+    [CompanionSpec] ->
+    Set.Set (String, String) ->
+    [BuiltPackage] ->
+    [String] ->
+    IO ()
+writeIndexHtml repoDir sourcesDir companionSpecs compKeys packages rootKeys = do
+    builtAt <- getCurrentTime
+    let compGhRepos = Set.fromList (mapMaybe compGithubRepo companionSpecs)
+    enriched <- forM packages (enrichPackage repoDir sourcesDir compGhRepos compKeys)
+    let featured = sortOn featuredSortKey (filter ipIsDependent enriched)
+        totalCount = length enriched
+        depCount = length featured
+        docsCount = length (filter ipHasDocs enriched)
+        patchCount = totalCount - depCount
+        threshold = min 3 (length rootKeys)
+        keyLines = map ("    " ++) rootKeys
+        cabalBlock =
+            unlines $
+                [ "repository head.hackage.ghc.haskell.org"
+                , "  url: https://ghc.gitlab.haskell.org/head.hackage/"
+                , "  secure: True"
+                , "  key-threshold: 3"
+                , "  root-keys:"
+                , "    f76d08be13e9a61a377a85e2fb63f4c5435d40f8feb3e12eb05905edb8cdea89"
+                , "    26021a13b401500c8eb2761ca95c61f2d625bfef951b939a8124ed12ecf07329"
+                , "    7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d"
+                , ""
+                , "repository dependent.head.hackage"
+                , "  url: https://dh-hackage.tharkun.se/"
+                , "  secure: True"
+                , "  key-threshold: " ++ show threshold
+                , "  root-keys:"
+                ]
+                    ++ keyLines
+                    ++ [ ""
+                       , "active-repositories:"
+                       , "  hackage.haskell.org,"
+                       , "  head.hackage.ghc.haskell.org:merge,"
+                       , "  dependent.head.hackage:override"
+                       ]
+        featuredCards = map renderFeaturedCard featured
+        tableRows = map renderTableRow enriched
         htmlLines =
             [ "<!DOCTYPE html>"
             , "<html lang=\"en\">"
             , "<head>"
             , "  <meta charset=\"utf-8\">"
-            , "  <title>dependent-hackage</title>"
+            , "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            , "  <title>dependent-hackage: Dependent Haskell Package Repository</title>"
+            , "  <style>"
+            , "    :root {"
+            , "      --hk-purple-dark: #453a62;"
+            , "      --hk-purple: #5e5086;"
+            , "      --hk-purple-soft: #efecf6;"
+            , "      --hk-purple-border: #d5cee6;"
+            , "      --bg-page: #f7f6fa;"
+            , "      --bg-surface: #ffffff;"
+            , "      --border: #e2dfec;"
+            , "      --text-main: #221e2e;"
+            , "      --text-muted: #5f5872;"
+            , "      --link: #4b3d73;"
+            , "      --link-hover: #2c2247;"
+            , "      --green-bg: #e8f5ee;"
+            , "      --green-fg: #1d6b41;"
+            , "      --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;"
+            , "      --font-mono: 'SFMono-Regular', ui-monospace, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;"
+            , "    }"
+            , "    * { box-sizing: border-box; }"
+            , "    body {"
+            , "      margin: 0;"
+            , "      background: var(--bg-page);"
+            , "      color: var(--text-main);"
+            , "      font-family: var(--font-sans);"
+            , "      font-size: 15px;"
+            , "      line-height: 1.5;"
+            , "    }"
+            , "    a { color: var(--link); text-decoration: none; }"
+            , "    a:hover { color: var(--link-hover); text-decoration: underline; }"
+            , "    .topbar {"
+            , "      background: linear-gradient(180deg, #4b3f6b 0%, var(--hk-purple-dark) 100%);"
+            , "      border-bottom: 3px solid var(--hk-purple);"
+            , "      color: #ffffff;"
+            , "    }"
+            , "    .topbar-inner {"
+            , "      max-width: 1180px;"
+            , "      margin: 0 auto;"
+            , "      padding: 0.7rem 1.25rem;"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      justify-content: space-between;"
+            , "      gap: 1rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .brand {"
+            , "      display: inline-flex;"
+            , "      align-items: center;"
+            , "      gap: 0.65rem;"
+            , "      color: #ffffff;"
+            , "      font-weight: 700;"
+            , "      font-size: 1.15rem;"
+            , "      letter-spacing: -0.01em;"
+            , "    }"
+            , "    .brand:hover { color: #ffffff; text-decoration: none; }"
+            , "    .brand-badge {"
+            , "      font-family: var(--font-mono);"
+            , "      font-size: 0.72rem;"
+            , "      font-weight: 600;"
+            , "      background: rgba(255, 255, 255, 0.15);"
+            , "      border: 1px solid rgba(255, 255, 255, 0.24);"
+            , "      padding: 0.12rem 0.48rem;"
+            , "      border-radius: 999px;"
+            , "      color: #f3f0fa;"
+            , "    }"
+            , "    .topnav {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      gap: 0.35rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .topnav a {"
+            , "      color: #ece8f6;"
+            , "      font-size: 0.88rem;"
+            , "      font-weight: 500;"
+            , "      padding: 0.32rem 0.62rem;"
+            , "      border-radius: 5px;"
+            , "      transition: background 0.12s ease;"
+            , "    }"
+            , "    .topnav a:hover {"
+            , "      background: rgba(255, 255, 255, 0.14);"
+            , "      color: #ffffff;"
+            , "      text-decoration: none;"
+            , "    }"
+            , "    .topnav .nav-sep {"
+            , "      width: 1px;"
+            , "      height: 16px;"
+            , "      background: rgba(255, 255, 255, 0.24);"
+            , "      margin: 0 0.2rem;"
+            , "    }"
+            , "    .hero {"
+            , "      background: var(--bg-surface);"
+            , "      border-bottom: 1px solid var(--border);"
+            , "    }"
+            , "    .hero-inner {"
+            , "      max-width: 1180px;"
+            , "      margin: 0 auto;"
+            , "      padding: 1.35rem 1.25rem 1.25rem;"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      justify-content: space-between;"
+            , "      gap: 1.25rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .hero-copy { max-width: 720px; }"
+            , "    .hero-copy h1 {"
+            , "      margin: 0 0 0.3rem;"
+            , "      font-size: 1.45rem;"
+            , "      color: var(--hk-purple-dark);"
+            , "      letter-spacing: -0.015em;"
+            , "    }"
+            , "    .hero-copy p {"
+            , "      margin: 0;"
+            , "      color: var(--text-muted);"
+            , "      font-size: 0.95rem;"
+            , "    }"
+            , "    .hero-stats {"
+            , "      display: flex;"
+            , "      gap: 0.6rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .stat-pill {"
+            , "      background: var(--hk-purple-soft);"
+            , "      border: 1px solid var(--hk-purple-border);"
+            , "      color: var(--hk-purple-dark);"
+            , "      padding: 0.35rem 0.72rem;"
+            , "      border-radius: 6px;"
+            , "      font-size: 0.83rem;"
+            , "      font-weight: 600;"
+            , "    }"
+            , "    .stat-pill.tuf {"
+            , "      background: var(--green-bg);"
+            , "      border-color: #bde2cc;"
+            , "      color: var(--green-fg);"
+            , "    }"
+            , "    .container {"
+            , "      max-width: 1180px;"
+            , "      margin: 0 auto;"
+            , "      padding: 1.5rem 1.25rem 2.5rem;"
+            , "    }"
+            , "    .section {"
+            , "      margin-bottom: 2.1rem;"
+            , "    }"
+            , "    .section-header {"
+            , "      display: flex;"
+            , "      align-items: baseline;"
+            , "      justify-content: space-between;"
+            , "      gap: 0.75rem;"
+            , "      flex-wrap: wrap;"
+            , "      margin-bottom: 0.85rem;"
+            , "      border-bottom: 2px solid var(--border);"
+            , "      padding-bottom: 0.45rem;"
+            , "    }"
+            , "    .section-header h2 {"
+            , "      margin: 0;"
+            , "      font-size: 1.18rem;"
+            , "      color: var(--hk-purple-dark);"
+            , "    }"
+            , "    .section-sub {"
+            , "      color: var(--text-muted);"
+            , "      font-size: 0.86rem;"
+            , "    }"
+            , "    .featured-grid {"
+            , "      display: grid;"
+            , "      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));"
+            , "      gap: 0.85rem;"
+            , "    }"
+            , "    .pkg-card {"
+            , "      background: var(--bg-surface);"
+            , "      border: 1px solid var(--border);"
+            , "      border-left: 4px solid var(--hk-purple);"
+            , "      border-radius: 7px;"
+            , "      padding: 0.9rem 1rem;"
+            , "      display: flex;"
+            , "      flex-direction: column;"
+            , "      justify-content: space-between;"
+            , "      gap: 0.6rem;"
+            , "      transition: border-color 0.12s ease, box-shadow 0.12s ease;"
+            , "    }"
+            , "    .pkg-card:hover {"
+            , "      border-color: #b7add1;"
+            , "      border-left-color: var(--hk-purple-dark);"
+            , "      box-shadow: 0 2px 8px rgba(69, 58, 98, 0.07);"
+            , "    }"
+            , "    .card-top {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      justify-content: space-between;"
+            , "      gap: 0.5rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .card-title-group {"
+            , "      display: inline-flex;"
+            , "      align-items: center;"
+            , "      gap: 0.45rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .card-name {"
+            , "      font-family: var(--font-mono);"
+            , "      font-weight: 700;"
+            , "      font-size: 0.98rem;"
+            , "      color: var(--hk-purple-dark);"
+            , "    }"
+            , "    .ver-pill {"
+            , "      font-family: var(--font-mono);"
+            , "      font-size: 0.76rem;"
+            , "      font-weight: 600;"
+            , "      background: var(--hk-purple-soft);"
+            , "      color: var(--hk-purple-dark);"
+            , "      border: 1px solid var(--hk-purple-border);"
+            , "      padding: 0.08rem 0.44rem;"
+            , "      border-radius: 4px;"
+            , "      white-space: nowrap;"
+            , "    }"
+            , "    .kind-tag {"
+            , "      font-size: 0.72rem;"
+            , "      font-weight: 600;"
+            , "      color: var(--text-muted);"
+            , "      background: #f2f0f7;"
+            , "      padding: 0.1rem 0.45rem;"
+            , "      border-radius: 4px;"
+            , "      white-space: nowrap;"
+            , "    }"
+            , "    .card-synopsis {"
+            , "      margin: 0;"
+            , "      color: #352f46;"
+            , "      font-size: 0.89rem;"
+            , "      line-height: 1.42;"
+            , "    }"
+            , "    .card-actions {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      gap: 0.65rem;"
+            , "      flex-wrap: wrap;"
+            , "      padding-top: 0.15rem;"
+            , "    }"
+            , "    .btn-docs {"
+            , "      display: inline-flex;"
+            , "      align-items: center;"
+            , "      background: var(--hk-purple);"
+            , "      color: #ffffff;"
+            , "      font-size: 0.8rem;"
+            , "      font-weight: 600;"
+            , "      padding: 0.28rem 0.68rem;"
+            , "      border-radius: 5px;"
+            , "      transition: background 0.12s ease;"
+            , "    }"
+            , "    .btn-docs:hover {"
+            , "      background: var(--hk-purple-dark);"
+            , "      color: #ffffff;"
+            , "      text-decoration: none;"
+            , "    }"
+            , "    .card-link {"
+            , "      font-size: 0.81rem;"
+            , "      font-weight: 500;"
+            , "      color: var(--text-muted);"
+            , "    }"
+            , "    .card-link:hover { color: var(--hk-purple-dark); }"
+            , "    .controls-bar {"
+            , "      background: var(--bg-surface);"
+            , "      border: 1px solid var(--border);"
+            , "      border-radius: 7px 7px 0 0;"
+            , "      padding: 0.75rem 0.9rem;"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      justify-content: space-between;"
+            , "      gap: 0.75rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .filter-tabs {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      gap: 0.35rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .tab-btn {"
+            , "      appearance: none;"
+            , "      border: 1px solid var(--border);"
+            , "      background: #faf9fc;"
+            , "      color: var(--text-muted);"
+            , "      font-family: var(--font-sans);"
+            , "      font-size: 0.82rem;"
+            , "      font-weight: 600;"
+            , "      padding: 0.34rem 0.68rem;"
+            , "      border-radius: 5px;"
+            , "      cursor: pointer;"
+            , "    }"
+            , "    .tab-btn:hover { border-color: #b7add1; color: var(--hk-purple-dark); }"
+            , "    .tab-btn.active {"
+            , "      background: var(--hk-purple-dark);"
+            , "      border-color: var(--hk-purple-dark);"
+            , "      color: #ffffff;"
+            , "    }"
+            , "    .search-wrap {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      gap: 0.6rem;"
+            , "      flex: 1 1 280px;"
+            , "      justify-content: flex-end;"
+            , "    }"
+            , "    .search-input {"
+            , "      width: 100%;"
+            , "      max-width: 340px;"
+            , "      padding: 0.38rem 0.68rem;"
+            , "      border: 1px solid #cbc4de;"
+            , "      border-radius: 5px;"
+            , "      font-family: var(--font-sans);"
+            , "      font-size: 0.86rem;"
+            , "      color: var(--text-main);"
+            , "      background: #ffffff;"
+            , "    }"
+            , "    .search-input:focus {"
+            , "      outline: 2px solid rgba(94, 80, 134, 0.25);"
+            , "      border-color: var(--hk-purple);"
+            , "    }"
+            , "    .results-count {"
+            , "      font-size: 0.8rem;"
+            , "      color: var(--text-muted);"
+            , "      white-space: nowrap;"
+            , "    }"
+            , "    .table-wrap {"
+            , "      background: var(--bg-surface);"
+            , "      border: 1px solid var(--border);"
+            , "      border-top: 0;"
+            , "      border-radius: 0 0 7px 7px;"
+            , "      overflow-x: auto;"
+            , "    }"
+            , "    table.pkg-table {"
+            , "      width: 100%;"
+            , "      border-collapse: collapse;"
+            , "      font-size: 0.88rem;"
+            , "    }"
+            , "    .pkg-table th {"
+            , "      text-align: left;"
+            , "      background: #f3f1f8;"
+            , "      color: var(--hk-purple-dark);"
+            , "      font-size: 0.78rem;"
+            , "      font-weight: 700;"
+            , "      text-transform: uppercase;"
+            , "      letter-spacing: 0.03em;"
+            , "      padding: 0.58rem 0.85rem;"
+            , "      border-bottom: 1px solid var(--border);"
+            , "      white-space: nowrap;"
+            , "    }"
+            , "    .pkg-table td {"
+            , "      padding: 0.55rem 0.85rem;"
+            , "      border-bottom: 1px solid #efedf5;"
+            , "      vertical-align: middle;"
+            , "    }"
+            , "    .pkg-table tbody tr:hover { background: #faf9fd; }"
+            , "    .pkg-table tbody tr:last-child td { border-bottom: 0; }"
+            , "    .td-name {"
+            , "      font-family: var(--font-mono);"
+            , "      font-weight: 600;"
+            , "      white-space: nowrap;"
+            , "    }"
+            , "    .td-ver { white-space: nowrap; }"
+            , "    .td-syn { color: #352f46; min-width: 240px; }"
+            , "    .td-docs, .td-links { white-space: nowrap; }"
+            , "    .docs-pill {"
+            , "      display: inline-block;"
+            , "      background: var(--hk-purple-soft);"
+            , "      border: 1px solid var(--hk-purple-border);"
+            , "      color: var(--hk-purple-dark);"
+            , "      font-size: 0.76rem;"
+            , "      font-weight: 600;"
+            , "      padding: 0.1rem 0.5rem;"
+            , "      border-radius: 999px;"
+            , "    }"
+            , "    .docs-pill:hover {"
+            , "      background: var(--hk-purple);"
+            , "      border-color: var(--hk-purple);"
+            , "      color: #ffffff;"
+            , "      text-decoration: none;"
+            , "    }"
+            , "    .muted-dash { color: #b0a9c0; }"
+            , "    .setup-box {"
+            , "      background: var(--bg-surface);"
+            , "      border: 1px solid var(--border);"
+            , "      border-radius: 7px;"
+            , "      padding: 1rem 1.1rem;"
+            , "    }"
+            , "    .setup-toolbar {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      justify-content: space-between;"
+            , "      gap: 0.75rem;"
+            , "      flex-wrap: wrap;"
+            , "      margin-bottom: 0.65rem;"
+            , "    }"
+            , "    .setup-links {"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      gap: 0.85rem;"
+            , "      flex-wrap: wrap;"
+            , "      font-size: 0.86rem;"
+            , "    }"
+            , "    .copy-btn {"
+            , "      appearance: none;"
+            , "      background: var(--hk-purple-dark);"
+            , "      color: #ffffff;"
+            , "      border: 0;"
+            , "      border-radius: 5px;"
+            , "      padding: 0.34rem 0.75rem;"
+            , "      font-family: var(--font-sans);"
+            , "      font-size: 0.81rem;"
+            , "      font-weight: 600;"
+            , "      cursor: pointer;"
+            , "    }"
+            , "    .copy-btn:hover { background: var(--hk-purple); }"
+            , "    pre.code-block {"
+            , "      margin: 0;"
+            , "      padding: 0.85rem 1rem;"
+            , "      background: #231e30;"
+            , "      color: #f4f2fa;"
+            , "      border-radius: 6px;"
+            , "      font-family: var(--font-mono);"
+            , "      font-size: 0.81rem;"
+            , "      line-height: 1.48;"
+            , "      overflow-x: auto;"
+            , "    }"
+            , "    .setup-cmd {"
+            , "      margin: 0.65rem 0 0;"
+            , "      font-size: 0.85rem;"
+            , "      color: var(--text-muted);"
+            , "    }"
+            , "    .setup-cmd code {"
+            , "      font-family: var(--font-mono);"
+            , "      background: #efecf6;"
+            , "      color: var(--hk-purple-dark);"
+            , "      padding: 0.12rem 0.4rem;"
+            , "      border-radius: 4px;"
+            , "      font-size: 0.81rem;"
+            , "    }"
+            , "    .empty-row td {"
+            , "      text-align: center;"
+            , "      padding: 1.4rem;"
+            , "      color: var(--text-muted);"
+            , "    }"
+            , "    footer.site-footer {"
+            , "      border-top: 1px solid var(--border);"
+            , "      background: var(--bg-surface);"
+            , "      color: var(--text-muted);"
+            , "      font-size: 0.82rem;"
+            , "    }"
+            , "    .footer-inner {"
+            , "      max-width: 1180px;"
+            , "      margin: 0 auto;"
+            , "      padding: 1rem 1.25rem;"
+            , "      display: flex;"
+            , "      align-items: center;"
+            , "      justify-content: space-between;"
+            , "      gap: 0.75rem;"
+            , "      flex-wrap: wrap;"
+            , "    }"
+            , "    .footer-inner code { font-family: var(--font-mono); font-size: 0.78rem; }"
+            , "  </style>"
             , "</head>"
             , "<body>"
-            , "  <h1>dependent-hackage</h1>"
-            , "  <p>Static Hackage overlay repository for <a href=\"https://github.com/TharkunAB/dependent-ghc\">Dependent Haskell</a> (GHC 10.1).</p>"
-            , "  <h2>Packages (" ++ show (length packages) ++ ")</h2>"
-            , "  <ul>"
+            , "  <header class=\"topbar\">"
+            , "    <div class=\"topbar-inner\">"
+            , "      <a class=\"brand\" href=\"#\">"
+            , "        <svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\">"
+            , "          <path d=\"M2 18L6.8 12L2 6H5.6L10.4 12L5.6 18H2Z\" fill=\"#b8a9df\"/>"
+            , "          <path d=\"M7.2 18L12 12L7.2 6H10.8L20.4 18H16.8L13.8 14.25L10.8 18H7.2Z\" fill=\"#ffffff\"/>"
+            , "          <path d=\"M16.6 10.5L15.1 8.6H22V10.5H16.6ZM18.9 13.4L17.4 11.5H22V13.4H18.9Z\" fill=\"#d6cde9\"/>"
+            , "        </svg>"
+            , "        <span>dependent-hackage</span>"
+            , "        <span class=\"brand-badge\">GHC 10.1</span>"
+            , "      </a>"
+            , "      <nav class=\"topnav\" aria-label=\"Primary\">"
+            , "        <a href=\"#featured\">Featured</a>"
+            , "        <a href=\"#packages\">All Packages</a>"
+            , "        <a href=\"#setup\">Setup</a>"
+            , "        <span class=\"nav-sep\" aria-hidden=\"true\"></span>"
+            , "        <a href=\"https://github.com/TharkunAB/dependent-ghc\">dependent-ghc</a>"
+            , "        <a href=\"https://github.com/TharkunAB/dependent-libraries\">dependent-libraries</a>"
+            , "        <a href=\"https://github.com/TharkunAB/dependent-hackage\">dependent-hackage</a>"
+            , "        <a href=\"https://github.com/TharkunAB/dependent-ghc/releases\">Releases</a>"
+            , "      </nav>"
+            , "    </div>"
+            , "  </header>"
+            , ""
+            , "  <div class=\"hero\">"
+            , "    <div class=\"hero-inner\">"
+            , "      <div class=\"hero-copy\">"
+            , "        <h1>Dependent Haskell Package Overlay</h1>"
+            , "        <p>TUF-signed static Hackage overlay for <a href=\"https://github.com/TharkunAB/dependent-ghc\">Dependent Haskell</a> (GHC 10.1): core dependent libraries, typechecker and hole-fit plugins, cross-linked Haddock documentation, and GHC 10.1 ecosystem overrides.</p>"
+            , "      </div>"
+            , "      <div class=\"hero-stats\">"
+            , "        <span class=\"stat-pill\">" ++ show totalCount ++ " packages</span>"
+            , "        <span class=\"stat-pill\">" ++ show docsCount ++ " Haddock doc sets</span>"
+            , "        <span class=\"stat-pill tuf\">TUF signed (hackage-security)</span>"
+            , "      </div>"
+            , "    </div>"
+            , "  </div>"
+            , ""
+            , "  <main class=\"container\">"
+            , "    <section id=\"featured\" class=\"section\">"
+            , "      <div class=\"section-header\">"
+            , "        <h2>Dependent Haskell Packages</h2>"
+            , "        <span class=\"section-sub\">Core libraries and compiler plugins with hosted Haddock API documentation</span>"
+            , "      </div>"
+            , "      <div class=\"featured-grid\">"
             ]
-                ++ rows
-                ++ [ "  </ul>"
-                   , "  <h2>cabal.project</h2>"
-                   , "  <pre>repository dependent.head.hackage"
-                   , "  url: https://dh-hackage.tharkun.se/"
-                   , "  secure: True"
-                   , "  key-threshold: " ++ show (min 3 (length rootKeys))
-                   , "  root-keys:"
+                ++ featuredCards
+                ++ [ "      </div>"
+                   , "    </section>"
+                   , ""
+                   , "    <section id=\"setup\" class=\"section\">"
+                   , "      <div class=\"section-header\">"
+                   , "        <h2>cabal.project Setup</h2>"
+                   , "        <span class=\"section-sub\">Layer <code>dependent.head.hackage</code> on top of Hackage and <code>head.hackage</code></span>"
+                   , "      </div>"
+                   , "      <div class=\"setup-box\">"
+                   , "        <div class=\"setup-toolbar\">"
+                   , "          <div class=\"setup-links\">"
+                   , "            <a href=\"cabal.project.snippet\">Raw <code>cabal.project.snippet</code></a>"
+                   , "            <span>&middot;</span>"
+                   , "            <a href=\"https://github.com/TharkunAB/dependent-ghc/releases\">Download <code>dependent-ghc</code> bindists</a>"
+                   , "            <span>&middot;</span>"
+                   , "            <a href=\"01-index.tar.gz\"><code>01-index.tar.gz</code></a>"
+                   , "          </div>"
+                   , "          <button type=\"button\" id=\"copy-snippet-btn\" class=\"copy-btn\">Copy cabal.project</button>"
+                   , "        </div>"
+                   , "        <pre id=\"cabal-snippet-code\" class=\"code-block\"><code>" ++ escapeHtml (trimTrailingNewline cabalBlock) ++ "</code></pre>"
+                   , "        <p class=\"setup-cmd\">Then run <code>cabal update dependent.head.hackage</code> and build with <code>cabal build -w /path/to/dependent-ghc/bin/ghc</code>.</p>"
+                   , "      </div>"
+                   , "    </section>"
+                   , ""
+                   , "    <section id=\"packages\" class=\"section\">"
+                   , "      <div class=\"section-header\">"
+                   , "        <h2>All Packages (" ++ show totalCount ++ ")</h2>"
+                   , "        <span class=\"section-sub\">Browse or filter all published tarballs, Haddock documentation, and GHC 10.1 source overrides</span>"
+                   , "      </div>"
+                   , "      <div class=\"controls-bar\">"
+                   , "        <div class=\"filter-tabs\" role=\"tablist\" aria-label=\"Package filters\">"
+                   , "          <button type=\"button\" class=\"tab-btn active\" data-filter=\"all\">All (" ++ show totalCount ++ ")</button>"
+                   , "          <button type=\"button\" class=\"tab-btn\" data-filter=\"dependent\">Dependent Haskell (" ++ show depCount ++ ")</button>"
+                   , "          <button type=\"button\" class=\"tab-btn\" data-filter=\"docs\">Has Docs (" ++ show docsCount ++ ")</button>"
+                   , "          <button type=\"button\" class=\"tab-btn\" data-filter=\"patch\">Overlay Patches (" ++ show patchCount ++ ")</button>"
+                   , "        </div>"
+                   , "        <div class=\"search-wrap\">"
+                   , "          <input id=\"pkg-search\" class=\"search-input\" type=\"search\" placeholder=\"Filter by name, synopsis, or category\8230 (/)\" aria-label=\"Filter packages\">"
+                   , "          <span id=\"pkg-results-count\" class=\"results-count\">" ++ show totalCount ++ " / " ++ show totalCount ++ "</span>"
+                   , "        </div>"
+                   , "      </div>"
+                   , "      <div class=\"table-wrap\">"
+                   , "        <table class=\"pkg-table\">"
+                   , "          <thead>"
+                   , "            <tr>"
+                   , "              <th>Package</th>"
+                   , "              <th>Version</th>"
+                   , "              <th>Synopsis</th>"
+                   , "              <th>Docs</th>"
+                   , "              <th>Links</th>"
+                   , "            </tr>"
+                   , "          </thead>"
+                   , "          <tbody id=\"pkg-tbody\">"
                    ]
-                ++ keyLines
-                ++ [ ""
-                   , "active-repositories:"
-                   , "  hackage.haskell.org,"
-                   , "  head.hackage.ghc.haskell.org:merge,"
-                   , "  dependent.head.hackage:override</pre>"
+                ++ tableRows
+                ++ [ "            <tr id=\"pkg-empty-row\" class=\"empty-row\" hidden>"
+                   , "              <td colspan=\"5\">No packages match the current search or filter.</td>"
+                   , "            </tr>"
+                   , "          </tbody>"
+                   , "        </table>"
+                   , "      </div>"
+                   , "    </section>"
+                   , "  </main>"
+                   , ""
+                   , "  <footer class=\"site-footer\">"
+                   , "    <div class=\"footer-inner\">"
+                   , "      <div>"
+                   , "        <strong>dependent-hackage</strong> &middot; "
+                        ++ show totalCount
+                        ++ " packages &middot; "
+                        ++ show docsCount
+                        ++ " with Haddock docs &middot; TUF <code>hackage-security</code> signed (<a href=\"root.json\">root.json</a>, <a href=\"timestamp.json\">timestamp.json</a>)"
+                   , "      </div>"
+                   , "      <div>Built <code>" ++ escapeHtml (formatUtcToml builtAt) ++ "</code></div>"
+                   , "    </div>"
+                   , "  </footer>"
+                   , ""
+                   , "  <script>"
+                   , "    (function () {"
+                   , "      var searchInput = document.getElementById('pkg-search');"
+                   , "      var tabBtns = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));"
+                   , "      var rows = Array.prototype.slice.call(document.querySelectorAll('#pkg-tbody tr[data-pkg]'));"
+                   , "      var emptyRow = document.getElementById('pkg-empty-row');"
+                   , "      var countEl = document.getElementById('pkg-results-count');"
+                   , "      var total = rows.length;"
+                   , "      var activeFilter = 'all';"
+                   , ""
+                   , "      function applyFilter() {"
+                   , "        var q = (searchInput ? searchInput.value : '').toLowerCase().trim();"
+                   , "        var shown = 0;"
+                   , "        for (var i = 0; i < rows.length; i++) {"
+                   , "          var r = rows[i];"
+                   , "          var matchTab ="
+                   , "            activeFilter === 'all' ||"
+                   , "            (activeFilter === 'dependent' && r.getAttribute('data-dep') === '1') ||"
+                   , "            (activeFilter === 'docs' && r.getAttribute('data-docs') === '1') ||"
+                   , "            (activeFilter === 'patch' && r.getAttribute('data-dep') === '0');"
+                   , "          var hay = r.getAttribute('data-search') || '';"
+                   , "          var matchQuery = q === '' || hay.indexOf(q) !== -1;"
+                   , "          var vis = matchTab && matchQuery;"
+                   , "          r.hidden = !vis;"
+                   , "          if (vis) shown++;"
+                   , "        }"
+                   , "        if (emptyRow) emptyRow.hidden = shown !== 0;"
+                   , "        if (countEl) countEl.textContent = shown + ' / ' + total;"
+                   , "      }"
+                   , ""
+                   , "      for (var i = 0; i < tabBtns.length; i++) {"
+                   , "        tabBtns[i].addEventListener('click', function () {"
+                   , "          activeFilter = this.getAttribute('data-filter') || 'all';"
+                   , "          for (var j = 0; j < tabBtns.length; j++) {"
+                   , "            tabBtns[j].classList.toggle('active', tabBtns[j] === this);"
+                   , "          }"
+                   , "          applyFilter();"
+                   , "        });"
+                   , "      }"
+                   , ""
+                   , "      if (searchInput) {"
+                   , "        searchInput.addEventListener('input', applyFilter);"
+                   , "        document.addEventListener('keydown', function (e) {"
+                   , "          var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';"
+                   , "          if (e.key === '/' && tag !== 'input' && tag !== 'textarea') {"
+                   , "            e.preventDefault();"
+                   , "            searchInput.focus();"
+                   , "          } else if (e.key === 'Escape' && document.activeElement === searchInput) {"
+                   , "            searchInput.value = '';"
+                   , "            applyFilter();"
+                   , "            searchInput.blur();"
+                   , "          }"
+                   , "        });"
+                   , "      }"
+                   , ""
+                   , "      var copyBtn = document.getElementById('copy-snippet-btn');"
+                   , "      var codeEl = document.getElementById('cabal-snippet-code');"
+                   , "      if (copyBtn && codeEl) {"
+                   , "        copyBtn.addEventListener('click', function () {"
+                   , "          var txt = codeEl.textContent || '';"
+                   , "          if (navigator.clipboard && navigator.clipboard.writeText) {"
+                   , "            navigator.clipboard.writeText(txt).then(function () {"
+                   , "              copyBtn.textContent = 'Copied!';"
+                   , "              setTimeout(function () { copyBtn.textContent = 'Copy cabal.project'; }, 1800);"
+                   , "            });"
+                   , "          }"
+                   , "        });"
+                   , "      }"
+                   , "    })();"
+                   , "  </script>"
                    , "</body>"
                    , "</html>"
                    ]
     writeFile (repoDir </> "index.html") (unlines htmlLines)
+  where
+    trimTrailingNewline s =
+        case reverse s of
+            ('\n' : rest) -> reverse rest
+            _ -> s
+
+    renderFeaturedCard ip =
+        let p = ipPkg ip
+            nm = pkgName p
+            ver = pkgVersion p
+            pkgId = nm ++ "-" ++ ver
+            tarHref = "package/" ++ pkgId ++ ".tar.gz"
+            docsHref = "package/" ++ pkgId ++ "/docs/"
+            primaryHref = if ipHasDocs ip then docsHref else ipSourceUrl ip
+            syn =
+                if null (ipSynopsis ip)
+                    then "Dependent Haskell package."
+                    else ipSynopsis ip
+            docsBtn =
+                if ipHasDocs ip
+                    then "<a class=\"btn-docs\" href=\"" ++ escapeHtml docsHref ++ "\">Haddock Docs</a>"
+                    else ""
+         in unlines
+                [ "        <article class=\"pkg-card\">"
+                , "          <div>"
+                , "            <div class=\"card-top\">"
+                , "              <span class=\"card-title-group\">"
+                , "                <a class=\"card-name\" href=\"" ++ escapeHtml primaryHref ++ "\">" ++ escapeHtml nm ++ "</a>"
+                , "                <span class=\"ver-pill\">" ++ escapeHtml ver ++ "</span>"
+                , "              </span>"
+                , "              <span class=\"kind-tag\">" ++ escapeHtml (ipOriginTag ip) ++ "</span>"
+                , "            </div>"
+                , "            <p class=\"card-synopsis\" style=\"margin-top:0.45rem\">" ++ escapeHtml syn ++ "</p>"
+                , "          </div>"
+                , "          <div class=\"card-actions\">"
+                , "            " ++ docsBtn
+                , "            <a class=\"card-link\" href=\"" ++ escapeHtml (ipSourceUrl ip) ++ "\">Source</a>"
+                , "            <a class=\"card-link\" href=\"" ++ escapeHtml tarHref ++ "\">Tarball</a>"
+                , "          </div>"
+                , "        </article>"
+                ]
+
+    renderTableRow ip =
+        let p = ipPkg ip
+            nm = pkgName p
+            ver = pkgVersion p
+            pkgId = nm ++ "-" ++ ver
+            tarHref = "package/" ++ pkgId ++ ".tar.gz"
+            docsHref = "package/" ++ pkgId ++ "/docs/"
+            nameHref = if ipHasDocs ip then docsHref else ipSourceUrl ip
+            searchKey =
+                map
+                    toLower
+                    ( nm
+                        ++ " "
+                        ++ ver
+                        ++ " "
+                        ++ ipSynopsis ip
+                        ++ " "
+                        ++ ipCategory ip
+                        ++ " "
+                        ++ ipOriginTag ip
+                    )
+            docsCell =
+                if ipHasDocs ip
+                    then "<a class=\"docs-pill\" href=\"" ++ escapeHtml docsHref ++ "\">Docs</a>"
+                    else "<span class=\"muted-dash\">&mdash;</span>"
+         in unlines
+                [ "            <tr data-pkg=\""
+                    ++ escapeHtml nm
+                    ++ "\" data-dep=\""
+                    ++ (if ipIsDependent ip then "1" else "0")
+                    ++ "\" data-docs=\""
+                    ++ (if ipHasDocs ip then "1" else "0")
+                    ++ "\" data-search=\""
+                    ++ escapeHtml searchKey
+                    ++ "\">"
+                , "              <td class=\"td-name\"><a href=\"" ++ escapeHtml nameHref ++ "\">" ++ escapeHtml nm ++ "</a></td>"
+                , "              <td class=\"td-ver\"><span class=\"ver-pill\">" ++ escapeHtml ver ++ "</span></td>"
+                , "              <td class=\"td-syn\">" ++ escapeHtml (ipSynopsis ip) ++ "</td>"
+                , "              <td class=\"td-docs\">" ++ docsCell ++ "</td>"
+                , "              <td class=\"td-links\"><a href=\""
+                    ++ escapeHtml tarHref
+                    ++ "\">tarball</a> &middot; <a href=\""
+                    ++ escapeHtml (ipSourceUrl ip)
+                    ++ "\">source</a></td>"
+                , "            </tr>"
+                ]
 
 -- | Assemble @_repo/@ and sign TUF metadata using @hackage-repo-tool@.
 assembleRepo ::
@@ -1308,9 +2273,7 @@ assembleRepo repoDir keysDir distDocsDir haddockMode buildDocsHook packages = do
                     when stampValid $
                         copyCleanWorktree srcDocs dstDocs
 
-    rootKeys <- readRootKeys keysDir
-    writeIndexHtml repoDir packages rootKeys
-    pure rootKeys
+    readRootKeys keysDir
 
 -- | Entry point for building @_repo/@.
 main :: IO ()
@@ -1367,6 +2330,7 @@ main = do
                         distDocsDir
                         (optWithGhc opts)
             rootKeys <- assembleRepo repoDir keysDir distDocsDir (optHaddock opts) docsHook ordered
+            writeIndexHtml repoDir sourcesDir companionSpecs (Map.keysSet compPkgs) ordered rootKeys
             let snippet = renderCabalSnippet rootKeys
             writeFile (repoDir </> "cabal.project.snippet") snippet
             when (optWriteMetadata opts) $
