@@ -208,7 +208,6 @@ deconstructExprFromSpecSigE = \case
       L _ (HsVar _ name) -> name
       L _ (HsApp _ e _) -> findVar e
       L _ (HsAppType _ e _) -> findVar e
-      L _ (HsAppRetained _ e _) -> findVar e
       _ -> error "unreachble"
 
 p_inlineSpec :: InlineSpec -> R ()

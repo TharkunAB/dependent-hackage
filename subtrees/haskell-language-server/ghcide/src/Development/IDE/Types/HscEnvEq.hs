@@ -50,7 +50,7 @@ newHscEnvEq envRepresentative hscEnv' = do
     let hscEnv = hscEnv'
                { hsc_FC = (hsc_FC hscEnv')
                         { flushFinderCaches = throwIO $ Exc.ErrorCall "flushFinderCaches: GHC should never call flushFinderCaches outside the driver"
-                        , lookupFileCache = \fp -> throwIO $ Exc.ErrorCall ("lookupFileCache: Called without using setFileCacheHook for target: " ++ fp)
+                        , lookupFileCache = \fp -> throwIO $ Exc.ErrorCall ("lookupFileCache: Called without using setFileCacheHook for target: " ++ Maybes.unpackFS fp)
                         }
                }
 #elif MIN_VERSION_ghc(9,11,0)

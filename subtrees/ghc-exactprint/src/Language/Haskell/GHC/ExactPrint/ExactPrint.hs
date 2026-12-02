@@ -2453,7 +2453,7 @@ instance ExactPrint (PatSynBind GhcPs GhcPs) where
   getAnnotationEntry _ = NoEntryVal
   setAnnotationAnchor a _ _ _ = a
 
-  exact (PSB{ psb_ext = AnnPSB ap al ae aw
+  exact (PSB{ psb_ext = AnnPSB ap al ae aw ta
             , psb_id = psyn, psb_args = details
             , psb_def = pat
             , psb_dir = dir }) = do
@@ -2493,7 +2493,7 @@ instance ExactPrint (PatSynBind GhcPs GhcPs) where
           mg' <- markAnnotated mg
           return (al', ae, pat', ExplicitBidirectional mg', aw')
 
-    return (PSB{ psb_ext = AnnPSB ap' al' ae' aw'
+    return (PSB{ psb_ext = AnnPSB ap' al' ae' aw' ta
                , psb_id = psyn', psb_args = details'
                , psb_def = pat'
                , psb_dir = dir' })
@@ -2704,14 +2704,14 @@ instance ExactPrint (Sig GhcPs) where
     typ' <- markAnnotated typ
     return (PatSynSig (AnnSig dc' mp' md) lns' typ')
 
-  exact (ClassOpSig (AnnSig dc mp md) is_deflt vars ty)
+  exact (ClassOpSig (ClassOpSigAnn (AnnSig dc mp md) hdr) is_deflt vars ty)
     | is_deflt  = do
         md' <- mapM markEpToken md
         (dc', vars',ty') <- exactVarSig dc vars ty
-        return (ClassOpSig (AnnSig dc' mp md') is_deflt vars' ty')
+        return (ClassOpSig (ClassOpSigAnn (AnnSig dc' mp md') hdr) is_deflt vars' ty')
     | otherwise = do
         (dc', vars',ty') <- exactVarSig dc vars ty
-        return (ClassOpSig (AnnSig dc' mp md) is_deflt vars' ty')
+        return (ClassOpSig (ClassOpSigAnn (AnnSig dc' mp md) hdr) is_deflt vars' ty')
 
   exact (FixSig ((af, ma),src) (FixitySig _ ns names (Fixity v fdir))) = do
     let fixstr = case fdir of
@@ -2985,13 +2985,6 @@ instance ExactPrint (HsExpr GhcPs) where
     at' <- markEpToken at
     arg' <- markAnnotated arg
     return (HsAppType at' fun' arg')
-  exact (HsAppRetained (at, open, close) fun arg) = do
-    fun' <- markAnnotated fun
-    at' <- markEpToken at
-    open' <- markEpToken open
-    arg' <- markAnnotated arg
-    close' <- markEpToken close
-    return (HsAppRetained (at', open', close') fun' arg')
   exact (OpApp x e1 e2 e3) = do
     e1' <- markAnnotated e1
     e2' <- markAnnotated e2
@@ -4330,9 +4323,17 @@ instance ExactPrint HsTypeLetBind where
         (,,,) <$> markAnnotated name <*> markEpUniToken colon <*> markAnnotated kind <*> markEpToken semi
   exact (HsTypeLetPairBind pair eq rhs) =
     HsTypeLetPairBind <$> markAnnotated pair <*> markEpToken eq <*> markAnnotated rhs
-  exact (HsTypeLetProductBind con fields eq rhs) =
-    HsTypeLetProductBind <$> markAnnotated con <*> traverse markAnnotated fields
-                         <*> markEpToken eq <*> markAnnotated rhs
+  exact (HsTypeLetSynBind name params eq rhs) =
+    HsTypeLetSynBind <$> markAnnotated name <*> mapM markAnnotated params
+                     <*> markEpToken eq <*> markAnnotated rhs
+  exact (HsTypeLetProductBind (open, close) con fields eq rhs) = do
+    open' <- markEpToken open
+    con' <- markAnnotated con
+    fields' <- traverse markAnnotated fields
+    close' <- markEpToken close
+    eq' <- markEpToken eq
+    rhs' <- markAnnotated rhs
+    return (HsTypeLetProductBind (open', close') con' fields' eq' rhs')
 
 instance ExactPrint HsTypeLetPair where
   getAnnotationEntry = const NoEntryVal

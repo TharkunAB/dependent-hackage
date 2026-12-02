@@ -98,7 +98,9 @@ import           Data.Proxy
 import qualified Data.Text                                    as T
 import qualified Data.Text.Encoding                           as T
 import qualified Data.Text.Utf16.Rope.Mixed                   as Rope
+#if !MIN_VERSION_ghc(10,1,0)
 import           Data.Time                                    (UTCTime (..))
+#endif
 import           Data.Tuple.Extra
 import           Data.Typeable                                (cast)
 import           Development.IDE.Core.Compile
@@ -118,6 +120,9 @@ import qualified Development.IDE.Core.Shake                   as Shake
 import           Development.IDE.GHC.Compat                   hiding
                                                               (TargetId (..),
                                                                Var,
+#if MIN_VERSION_ghc(10,1,0)
+                                                               linkableHash,
+#endif
                                                                loadInterface,
                                                                nest,
                                                                parseModule,
@@ -851,7 +856,11 @@ typeCheckRuleDefinition hsc pm fp = do
 
 -- | Get all the linkables stored in the graph, i.e. the ones we *do not* need to unload.
 -- Doesn't actually contain the code, since we don't need it to unload
+#if MIN_VERSION_ghc(10,1,0)
+currentLinkables :: Action (ModuleEnv Fingerprint)
+#else
 currentLinkables :: Action (ModuleEnv UTCTime)
+#endif
 currentLinkables = do
     compiledLinkables <- getCompiledLinkables <$> getIdeGlobalAction
     liftIO $ readVar compiledLinkables
@@ -1159,7 +1168,10 @@ incrementRebuildCount = do
 
 setFileCacheHook :: HscEnv -> Action HscEnv
 setFileCacheHook old_hsc_env = do
-#if MIN_VERSION_ghc(9,11,0)
+#if MIN_VERSION_ghc(10,1,0)
+  unlift <- askUnliftIO
+  return $ old_hsc_env { hsc_FC = (hsc_FC old_hsc_env) { lookupFileCache = unliftIO unlift . use_ GetFileHash . toNormalizedFilePath' . Util.unpackFS } }
+#elif MIN_VERSION_ghc(9,11,0)
   unlift <- askUnliftIO
   return $ old_hsc_env { hsc_FC = (hsc_FC old_hsc_env) { lookupFileCache = unliftIO unlift . use_ GetFileHash . toNormalizedFilePath'  } }
 #else
@@ -1276,13 +1288,15 @@ getLinkableRule recorder =
         setLinkableTime t (Linkable _ mod l) = Linkable t mod l
         dotO o = DotO o ModuleObject
         keepLinkables t mod =
-          [ mkLinkable t mod (DotA "dummy")
 #if MIN_VERSION_ghc(10,1,0)
+          [ mkLinkable t mod (dotO "dummy")
           , mkLinkable t mod (DotGBC (error "keepLinkables: bytecode forced"))
-#else
-          , mkLinkable t mod (CoreBindings (error "keepLinkables: bytecode forced"))
-#endif
           ]
+#else
+          [ mkLinkable t mod (DotA "dummy")
+          , mkLinkable t mod (CoreBindings (error "keepLinkables: bytecode forced"))
+          ]
+#endif
 #else
         mkLinkable t mod l = LM t mod [l]
         setLinkableTime t (LM _ mod l) = LM t mod l
@@ -1427,7 +1441,11 @@ uses_th_qq (ms_hspp_opts -> dflags) =
       xopt LangExt.TemplateHaskell dflags || xopt LangExt.QuasiQuotes dflags
 
 -- | Tracks which linkables are current, so we don't need to unload them
+#if MIN_VERSION_ghc(10,1,0)
+newtype CompiledLinkables = CompiledLinkables { getCompiledLinkables :: Var (ModuleEnv Fingerprint) }
+#else
 newtype CompiledLinkables = CompiledLinkables { getCompiledLinkables :: Var (ModuleEnv UTCTime) }
+#endif
 instance IsIdeGlobal CompiledLinkables
 
 data RulesConfig = RulesConfig

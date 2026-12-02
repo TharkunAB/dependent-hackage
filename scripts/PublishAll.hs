@@ -706,11 +706,22 @@ resolveGhcAndHaddock repoRoot mCliGhc = do
             mH <- findExecutable "haddock"
             maybe (die ("Cannot find haddock matching " ++ ghcBin)) canonicalizePath mH
 
-    (ecAbi, abiOut, _) <- runCmdMaybe Nothing ghcBin ["--abi-hash", "-package", "base", "-package", "ghc"]
-    abiHash <-
-        if ecAbi == ExitSuccess && not (null (trim abiOut))
-            then pure (trim abiOut)
-            else sha256File ghcBin
+    let ghcPkgCandidates =
+            [ takeDirectory ghcRaw </> "ghc-pkg"
+            , takeDirectory ghcBin </> "ghc-pkg"
+            , stageRoot </> "bin" </> "ghc-pkg"
+            ]
+    existingGhcPkgs <- filterM doesFileExist ghcPkgCandidates
+    abiHash <- case existingGhcPkgs of
+        (gp : _) -> do
+            (ecB, outB, _) <- runCmdMaybe Nothing gp ["field", "base", "abi", "--simple-output"]
+            (ecG, outG, _) <- runCmdMaybe Nothing gp ["field", "ghc", "abi", "--simple-output"]
+            case (ecB, trim outB, ecG, trim outG) of
+                (ExitSuccess, b, ExitSuccess, g)
+                    | not (null b) && not (null g) ->
+                        pure (take 16 b ++ "-" ++ take 16 g)
+                _ -> sha256File ghcBin
+        [] -> sha256File ghcBin
     pure (ghcBin, haddockBin, abiHash)
 
 -- | Locate Cabal's generated HTML directory for @<pkgName>-<pkgVersion>@ (main library or public sublibrary).

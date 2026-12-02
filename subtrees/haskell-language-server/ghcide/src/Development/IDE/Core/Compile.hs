@@ -71,9 +71,13 @@ import qualified Data.Map.Strict                              as Map
 import           Data.Maybe
 import           Data.Proxy                                   (Proxy (Proxy))
 import qualified Data.Text                                    as T
+#if MIN_VERSION_ghc(10,1,0)
+import           Data.Time                                    (UTCTime)
+#else
 import           Data.Time                                    (Day (ModifiedJulianDay),
                                                                UTCTime (..),
                                                                picosecondsToDiffTime)
+#endif
 import           Data.Tuple.Extra                             (dupe)
 import           Debug.Trace
 import           Development.IDE.Core.FileStore               (resetInterfaceStore)
@@ -148,6 +152,9 @@ import           Development.IDE.Core.FileStore               (shareFilePath)
 
 #if MIN_VERSION_ghc(9,10,0)
 import           Development.IDE.GHC.Compat                   hiding (assert,
+#if MIN_VERSION_ghc(10,1,0)
+                                                               linkableHash,
+#endif
                                                                loadInterface,
                                                                parseHeader,
                                                                parseModule,
@@ -782,12 +789,19 @@ compileModule (RunSimplifier simplify) session ms tcg =
 -- transitive closure.
 --
 -- This is fine because GHC only uses the time for identity
+#if MIN_VERSION_ghc(10,1,0)
+newtype LinkableFingerprint = LinkableFingerprint Util.Fingerprint
+
+mkLinkableFingerprint :: Util.Fingerprint -> LinkableFingerprint
+mkLinkableFingerprint = LinkableFingerprint
+#else
 newtype LinkableFingerprint = LinkableFingerprint UTCTime
 
 mkLinkableFingerprint :: Util.Fingerprint -> LinkableFingerprint
 mkLinkableFingerprint (Util.Fingerprint a b) =
   LinkableFingerprint $ UTCTime (ModifiedJulianDay 0) $ picosecondsToDiffTime $
     toInteger a * 2 ^ (64 :: Int) + toInteger b
+#endif
 
 generateObjectCode :: LinkableFingerprint -> HscEnv -> ModSummary -> CgGuts -> IO (IdeResult Linkable)
 generateObjectCode (LinkableFingerprint linkable_fp) session summary guts = do
@@ -1826,6 +1840,7 @@ coreFileToCgGuts session iface details core_file = do
                 Nothing []
 #if MIN_VERSION_ghc(10,1,0)
                 emptyHpcInfo
+                True
 #endif
 
 coreFileToLinkable :: LinkableType -> HscEnv -> ModSummary -> ModIface -> ModDetails -> CoreFile -> LinkableFingerprint -> IO ([FileDiagnostic], Maybe HomeModInfo)

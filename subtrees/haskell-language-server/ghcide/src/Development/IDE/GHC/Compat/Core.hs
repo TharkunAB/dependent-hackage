@@ -186,7 +186,7 @@ module Development.IDE.GHC.Compat.Core (
     Development.IDE.GHC.Compat.Core.mkBootModDetailsTc,
 #if MIN_VERSION_ghc(10,1,0)
     GHC.hscTidy,
-    initTcWithGbl,
+    Development.IDE.GHC.Compat.Core.initTcWithGbl,
 #else
     Development.IDE.GHC.Compat.Core.initTidyOpts,
 #endif
@@ -505,6 +505,9 @@ import           GHC.Tc.Utils.Env
 import           GHC.Tc.Utils.Monad          hiding (Applicative (..), IORef,
                                               MonadFix (..), MonadIO (..), allM,
                                               anyM, concatMapM, mapMaybeM, foldMapM,
+#if MIN_VERSION_ghc(10,1,0)
+                                              initTcWithGbl,
+#endif
                                               (<$>))
 import           GHC.Tc.Utils.TcType         as TcType
 import qualified GHC.Types.Avail             as Avail
@@ -815,7 +818,7 @@ pattern AnnListItem as = as
 justBytecode :: Linkable -> HomeModLinkable
 justBytecode lm =
   case [ mbc | DotGBC mbc <- toList (linkableParts lm) ] of
-    (mbc : _) -> HomeModLinkable (Just (Linkable (linkableTime lm) (linkableModule lm) mbc)) Nothing
+    (mbc : _) -> HomeModLinkable (Just (Linkable (linkableHash lm) (linkableModule lm) mbc)) Nothing
     []        -> emptyHomeModInfoLinkable
 
 justObjects :: Linkable -> HomeModLinkable

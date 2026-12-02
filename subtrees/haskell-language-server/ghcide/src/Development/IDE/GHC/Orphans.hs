@@ -63,8 +63,6 @@ instance NFData ModuleByteCode where
   rnf (ModuleByteCode m a b c) = rnf m `seq` seqCompiledByteCode a `seq` rnf b `seq` rnf c
 instance NFData LinkablePart where
   rnf (DotO a b)   = rnf a `seq` rnf b
-  rnf (DotA f)     = rnf f
-  rnf (DotDLL f)   = rnf f
   rnf (DotGBC mbc) = rnf mbc
 #elif MIN_VERSION_ghc(9,11,0)
 instance NFData Linkable where rnf (Linkable a b c) = rnf a `seq` rnf b `seq` rnf c

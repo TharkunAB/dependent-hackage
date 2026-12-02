@@ -710,12 +710,6 @@ p_hsExpr' isApp s = \case
     inci $ do
       txt "@"
       located (hswc_body a) p_hsType
-  HsAppRetained _ e a -> do
-    located e p_hsExpr
-    breakpoint
-    inci $ do
-      txt "@"
-      braces N $ sitcc $ located a p_hsExpr
   OpApp _ x op y -> do
     modFixityMap <- askModuleFixityMap
     debug <- askDebug

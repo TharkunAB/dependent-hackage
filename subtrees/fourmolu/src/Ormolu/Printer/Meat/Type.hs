@@ -365,10 +365,20 @@ p_hsType ty0 = case ty0 of
               txt "="
               breakpoint
               inci $ located rhs p_hsType
-            HsTypeLetProductBind con fields _ rhs -> do
-              p_rdrName con
+            HsTypeLetSynBind name params _ rhs -> do
+              p_rdrName name
+              unless (null params) $ do
+                space
+                sep space (located' p_hsTyVarBndr) params
               space
-              sep space p_pat (NE.toList fields)
+              txt "="
+              breakpoint
+              inci $ located rhs p_hsType
+            HsTypeLetProductBind _ con fields _ rhs -> do
+              parens N $ do
+                p_rdrName con
+                space
+                sep space p_pat (NE.toList fields)
               space
               txt "="
               breakpoint

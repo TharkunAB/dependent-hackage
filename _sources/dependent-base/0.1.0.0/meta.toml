@@ -3,4 +3,4 @@ subdir = "dependent-base"
 
 [github]
 repo = "TharkunAB/dependent-libraries"
-rev = "ac8fee88550f105de31e507d507d646b3dea8cae"
+rev = "b7c126c3c7fa7bb4ee52209afeec208acc4e3c4d"
