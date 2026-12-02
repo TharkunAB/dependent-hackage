@@ -1552,10 +1552,11 @@ featuredSortKey ip =
             "dependent-ott" -> 10
             "dependent-xtt" -> 11
             "dependent-proof-search" -> 12
-            "dependent-liquid-haskell-plugin" -> 13
-            "dependent-eqsat" -> 14
-            "core-eqsat-plugin" -> 15
-            "cfta" -> 16
+            "dependent-refined" -> 13
+            "dependent-liquid-haskell-plugin" -> 14
+            "dependent-eqsat" -> 15
+            "core-eqsat-plugin" -> 16
+            "cfta" -> 17
             _ -> 99
      in (rank, nm)
 

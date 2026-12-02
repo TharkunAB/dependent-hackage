@@ -1,0 +1,6 @@
+timestamp = 2026-12-02T23:22:07Z
+subdir = "dependent-refined"
+
+[github]
+repo = "TharkunAB/dependent-plugins"
+rev = "c75527c64948d85b0ac57b5f01ca3010782f3823"
