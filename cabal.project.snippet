@@ -1,6 +1,6 @@
 -- cabal.project configuration for dependent-hackage
 
--- Option 1: Hosted TUF-signed overlay on cdn.tharkun.se
+-- Option 1: Hosted TUF-signed overlay on dh-hackage.tharkun.se
 -- Run before building:
 --   cabal update dependent.head.hackage
 repository head.hackage.ghc.haskell.org
@@ -13,7 +13,7 @@ repository head.hackage.ghc.haskell.org
     7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d
 
 repository dependent.head.hackage
-  url: https://cdn.tharkun.se/dependent-hackage/
+  url: https://dh-hackage.tharkun.se/
   secure: True
   key-threshold: 3
   root-keys:

@@ -5,10 +5,10 @@
 # Third-party ecosystem forks live under subtrees/<name> via git subtree.
 
 [[companions]]
-name = "dependent-base"
-local_path = "../dependent-base"
-github_repo = "TharkunAB/dependent-base"
-subdirs = ["."]
+name = "dependent-libraries"
+local_path = "../dependent-libraries"
+github_repo = "TharkunAB/dependent-libraries"
+subdirs = ["dependent-base", "dependent-math", "dependent-containers", "dependent-linear", "dependent-array", "dependent-transformers", "dependent-mtl", "dependent-stm"]
 optional = false
 
 [[companions]]

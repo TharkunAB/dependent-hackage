@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Build _repo/ using scripts/PublishAll.hs.
+#
+# Usage:
+#   ./scripts/build-repo.sh [--haddock | --no-haddock] [--with-ghc PATH] [--validate-only] [...]
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
