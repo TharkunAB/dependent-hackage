@@ -33,6 +33,7 @@ import System.Directory (
     listDirectory,
     pathIsSymbolicLink,
     removeDirectoryRecursive,
+    removeFile,
  )
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode (..), die)
@@ -71,6 +72,7 @@ data Options = Options
     , optValidateOnly :: Bool
     , optHaddock :: HaddockMode
     , optWithGhc :: Maybe FilePath
+    , optStoreDir :: Maybe FilePath
     }
     deriving (Eq, Show)
 
@@ -80,6 +82,7 @@ data CompanionSpec = CompanionSpec
     , compLocalPath :: FilePath
     , compGithubRepo :: Maybe String
     , compSubdirs :: [FilePath]
+    , compHaddockTargets :: [String]
     , compOptional :: Bool
     }
     deriving (Eq, Show)
@@ -119,7 +122,7 @@ data TomlDoc = TomlDoc
 
 -- | Default CLI options.
 defaultOptions :: Options
-defaultOptions = Options Nothing Nothing False False True False HaddockAuto Nothing
+defaultOptions = Options Nothing Nothing False False True False HaddockAuto Nothing Nothing
 
 -- | Parse command-line arguments into 'Options'.
 parseArgs :: [String] -> IO Options
@@ -138,13 +141,17 @@ parseArgs = go defaultOptions
     go opts (arg : rest)
         | "--with-ghc=" `isPrefixOf` arg =
             go opts{optWithGhc = Just (drop (length ("--with-ghc=" :: String)) arg)} rest
+    go opts ("--store-dir" : p : rest) = go opts{optStoreDir = Just p} rest
+    go opts (arg : rest)
+        | "--store-dir=" `isPrefixOf` arg =
+            go opts{optStoreDir = Just (drop (length ("--store-dir=" :: String)) arg)} rest
     go _ ("-h" : _) = usage >> pure defaultOptions
     go _ ("--help" : _) = usage >> pure defaultOptions
     go _ (unknown : _) = die ("Unknown argument: " ++ unknown)
 
     usage :: IO ()
     usage = do
-        hPutStrLn stderr "Usage: runghc scripts/PublishAll.hs [--repo-dir DIR] [--keys-dir DIR] [--haddock | --no-haddock] [--with-ghc PATH] [--include-optional] [--allow-dirty] [--no-write-metadata] [--validate-only]"
+        hPutStrLn stderr "Usage: runghc scripts/PublishAll.hs [--repo-dir DIR] [--keys-dir DIR] [--haddock | --no-haddock] [--with-ghc PATH] [--store-dir DIR] [--include-optional] [--allow-dirty] [--no-write-metadata] [--validate-only]"
         die ""
 
 -- | Default deterministic release timestamp when git metadata is absent.
@@ -294,6 +301,7 @@ parseManifest path = do
                         , compLocalPath = lp
                         , compGithubRepo = getStr "github_repo" m
                         , compSubdirs = getList "subdirs" ["."] m
+                        , compHaddockTargets = getList "haddock_targets" [] m
                         , compOptional = getBool "optional" False m
                         }
             _ -> die ("Invalid [[companions]] entry in " ++ path)
@@ -705,7 +713,7 @@ resolveGhcAndHaddock repoRoot mCliGhc = do
             else sha256File ghcBin
     pure (ghcBin, haddockBin, abiHash)
 
--- | Locate Cabal's generated HTML directory for @<pkgName>-<pkgVersion>@ under @buildDir@.
+-- | Locate Cabal's generated HTML directory for @<pkgName>-<pkgVersion>@ (main library or public sublibrary).
 findBuiltHaddockDir :: FilePath -> String -> String -> IO (Maybe FilePath)
 findBuiltHaddockDir buildDir pkgNm pkgVer = do
     let root = buildDir </> "build"
@@ -722,9 +730,24 @@ findBuiltHaddockDir buildDir pkgNm pkgVer = do
                     else do
                         ghcDirs <- sort <$> listDirectory archPath
                         fmap concat . forM ghcDirs $ \ghcDir -> do
-                            let cand = archPath </> ghcDir </> (pkgNm ++ "-" ++ pkgVer) </> "doc" </> "html" </> pkgNm
-                            hasIdx <- doesFileExist (cand </> "index.html")
-                            pure [cand | hasIdx]
+                            let pkgBase = archPath </> ghcDir </> (pkgNm ++ "-" ++ pkgVer)
+                                mainCand = pkgBase </> "doc" </> "html" </> pkgNm
+                            hasMain <- doesFileExist (mainCand </> "index.html")
+                            if hasMain
+                                then pure [mainCand]
+                                else do
+                                    let subRoot = pkgBase </> "l"
+                                    hasSubRoot <- doesDirectoryExist subRoot
+                                    if not hasSubRoot
+                                        then pure []
+                                        else do
+                                            subs <- sort <$> listDirectory subRoot
+                                            fmap concat . forM subs $ \sub -> do
+                                                let cands =
+                                                        [ subRoot </> sub </> "doc" </> "html" </> pkgNm </> sub
+                                                        , subRoot </> sub </> "doc" </> "html" </> sub
+                                                        ]
+                                                filterM (\c -> doesFileExist (c </> "index.html")) cands
             pure $ case found of
                 (firstHit : _) -> Just firstHit
                 [] -> Nothing
@@ -737,15 +760,23 @@ buildCompanionHaddocks ::
     FilePath ->
     FilePath ->
     Maybe FilePath ->
+    Maybe FilePath ->
     IO ()
-buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir mWithGhc =
+buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir mWithGhc mCliStore =
     unless (null builtComps) $ do
         (ghcBin, haddockBin, abiHash) <- resolveGhcAndHaddock repoRoot mWithGhc
         mJobsEnv <- lookupEnv "DEPENDENT_HADDOCK_JOBS"
+        mStoreEnv <- lookupEnv "DEPENDENT_CABAL_STORE"
         let jobsFlag =
                 case mJobsEnv of
                     Just j | not (null (trim j)) && all isDigit (trim j) -> "-j" ++ trim j
                     _ -> "-j8"
+            storeArgs =
+                case mCliStore of
+                    Just s | not (null (trim s)) -> ["--store-dir=" ++ trim s]
+                    _ -> case mStoreEnv of
+                        Just s | not (null (trim s)) -> ["--store-dir=" ++ trim s]
+                        _ -> []
         putStrLn ("[haddock] compiler=" ++ ghcBin ++ " abi=" ++ take 16 abiHash)
         createDirectoryIfMissing True distDocsDir
         forM_ builtComps $ \bc -> do
@@ -783,42 +814,45 @@ buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir 
                     if bcUseGitArchive bc
                         then extractGitHead (bcRepoPath bc) workSrc
                         else copyCleanWorktree (bcRepoPath bc) workSrc
-                    hasCabalProj <- doesFileExist (workSrc </> "cabal.project")
-                    unless hasCabalProj $
-                        writeFile
-                            (workSrc </> "cabal.project")
-                            ( unlines $
-                                ["packages:"]
-                                    ++ map ("  " ++) (compSubdirs spec)
-                                    ++ [ ""
-                                       , "repository head.hackage.ghc.haskell.org"
-                                       , "  url: https://ghc.gitlab.haskell.org/head.hackage/"
-                                       , "  secure: True"
-                                       , "  key-threshold: 3"
-                                       , "  root-keys:"
-                                       , "    f76d08be13e9a61a377a85e2fb63f4c5435d40f8feb3e12eb05905edb8cdea89"
-                                       , "    26021a13b401500c8eb2761ca95c61f2d625bfef951b939a8124ed12ecf07329"
-                                       , "    7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d"
-                                       , ""
-                                       , "repository dependent.head.hackage"
-                                       , "  url: file+noindex://" ++ localPkgRepoDir
-                                       , ""
-                                       , "active-repositories:"
-                                       , "  hackage.haskell.org,"
-                                       , "  head.hackage.ghc.haskell.org:merge,"
-                                       , "  dependent.head.hackage:override"
-                                       ]
-                            )
+                    let freezePath = workSrc </> "cabal.project.freeze"
+                        localProjPath = workSrc </> "cabal.project.local"
+                    hasFreeze <- doesFileExist freezePath
+                    when hasFreeze $ removeFile freezePath
+                    hasLocalProj <- doesFileExist localProjPath
+                    when hasLocalProj $ removeFile localProjPath
                     writeFile
-                        (workSrc </> "cabal.project.local")
-                        ( unlines
-                            [ "repository dependent.head.hackage"
-                            , "  url: file+noindex://" ++ localPkgRepoDir
-                            ]
+                        (workSrc </> "cabal.project")
+                        ( unlines $
+                            ["packages:"]
+                                ++ map ("  " ++) (compSubdirs spec)
+                                ++ [ ""
+                                   , "repository head.hackage.ghc.haskell.org"
+                                   , "  url: https://ghc.gitlab.haskell.org/head.hackage/"
+                                   , "  secure: True"
+                                   , "  key-threshold: 3"
+                                   , "  root-keys:"
+                                   , "    f76d08be13e9a61a377a85e2fb63f4c5435d40f8feb3e12eb05905edb8cdea89"
+                                   , "    26021a13b401500c8eb2761ca95c61f2d625bfef951b939a8124ed12ecf07329"
+                                   , "    7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d"
+                                   , ""
+                                   , "repository dependent.head.hackage"
+                                   , "  url: file+noindex://" ++ localPkgRepoDir
+                                   , ""
+                                   , "active-repositories:"
+                                   , "  hackage.haskell.org,"
+                                   , "  head.hackage.ghc.haskell.org:merge,"
+                                   , "  dependent.head.hackage:override"
+                                   , ""
+                                   , "allow-newer: all"
+                                   ]
                         )
-                    let targets = ["lib:" ++ pkgName p | (p, _) <- pkgStamps]
+                    let targets =
+                            if null (compHaddockTargets spec)
+                                then ["lib:" ++ pkgName p | (p, _) <- pkgStamps]
+                                else compHaddockTargets spec
                         haddockArgs =
-                            ["haddock"]
+                            storeArgs
+                                ++ ["haddock"]
                                 ++ targets
                                 ++ [ "-w"
                                    , ghcBin
@@ -1403,6 +1437,9 @@ featuredSortKey ip =
             "dependent-obs-eq" -> 9
             "dependent-proof-search" -> 10
             "dependent-liquid-haskell-plugin" -> 11
+            "dependent-eqsat" -> 12
+            "core-eqsat-plugin" -> 13
+            "cfta" -> 14
             _ -> 99
      in (rank, nm)
 
@@ -2329,6 +2366,7 @@ main = do
                         cacheDir
                         distDocsDir
                         (optWithGhc opts)
+                        (optStoreDir opts)
             rootKeys <- assembleRepo repoDir keysDir distDocsDir (optHaddock opts) docsHook ordered
             writeIndexHtml repoDir sourcesDir companionSpecs (Map.keysSet compPkgs) ordered rootKeys
             let snippet = renderCabalSnippet rootKeys

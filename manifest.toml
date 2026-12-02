@@ -12,10 +12,10 @@ subdirs = ["dependent-base", "dependent-math", "dependent-containers", "dependen
 optional = false
 
 [[companions]]
-name = "dependent-obs-eq"
-local_path = "../dependent-obs-eq"
-github_repo = "TharkunAB/dependent-obs-eq"
-subdirs = ["."]
+name = "dependent-plugins"
+local_path = "../dependent-plugins"
+github_repo = "TharkunAB/dependent-plugins"
+subdirs = ["dependent-obs-eq", "dependent-liquid-haskell-plugin", "dependent-eqsat"]
 optional = false
 
 [[companions]]
@@ -26,10 +26,18 @@ subdirs = ["."]
 optional = false
 
 [[companions]]
-name = "dependent-liquid-haskell-plugin"
-local_path = "../dependent-liquid-haskell-plugin"
-github_repo = "TharkunAB/dependent-liquid-haskell-plugin"
+name = "core-eqsat-plugin"
+local_path = "../core-eqsat-plugin"
+github_repo = "TharkunAB/core-eqsat-plugin"
 subdirs = ["."]
+optional = false
+
+[[companions]]
+name = "cfta"
+local_path = "../cfta"
+github_repo = "TharkunAB/cfta"
+subdirs = ["cfta"]
+haddock_targets = ["cfta:lib:egraph"]
 optional = false
 
 [[subtrees]]

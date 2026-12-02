@@ -49,8 +49,8 @@ repository dependent.head.hackage
 
 ## Included packages
 
-- Companion libraries ([`TharkunAB/dependent-libraries`](https://github.com/TharkunAB/dependent-libraries)): `dependent-base`, `dependent-math`, `dependent-containers`, `dependent-linear`, `dependent-array`, `dependent-transformers`, `dependent-mtl`, `dependent-stm`.
-- Companion plugins: [`dependent-obs-eq`](https://github.com/TharkunAB/dependent-obs-eq), [`dependent-proof-search`](https://github.com/TharkunAB/dependent-proof-search), [`dependent-liquid-haskell-plugin`](https://github.com/TharkunAB/dependent-liquid-haskell-plugin).
+- Companion libraries ([`TharkunAB/dependent-libraries`](https://github.com/TharkunAB/dependent-libraries) and [`TharkunAB/cfta`](https://github.com/TharkunAB/cfta)): `dependent-base`, `dependent-math`, `dependent-containers`, `dependent-linear`, `dependent-array`, `dependent-transformers`, `dependent-mtl`, `dependent-stm`, and `cfta` (`cfta:egraph` proof-producing and slotted e-graphs).
+- Companion plugins ([`TharkunAB/dependent-plugins`](https://github.com/TharkunAB/dependent-plugins), [`dependent-proof-search`](https://github.com/TharkunAB/dependent-proof-search), and [`core-eqsat-plugin`](https://github.com/TharkunAB/core-eqsat-plugin)): `dependent-obs-eq`, `dependent-liquid-haskell-plugin`, `dependent-eqsat`, `dependent-proof-search`, and `core-eqsat-plugin`.
 - Ecosystem tools (`subtrees/`): `fourmolu`, `cabal-gild`, `ghc-exactprint`, `liquidhaskell` (`liquid-fixpoint`, `liquidhaskell-boot`, `liquid-prelude`, `liquidhaskell`), and `haskell-language-server` (`hls-graph`, `hls-plugin-api`, `ghcide`, `haskell-language-server`).
 - Upstream overrides (`_sources/`): GHC 10.1 compatibility patches (`Cabal-syntax`, `hiedb`, `hie-bios`, `lsp-types`, `lens-aeson`, `process-extras`, `rest-rewrite`, `sqlite-simple`, `th-abstraction`, `crypton`, `blaze-markup`, `serialise`, `text-show`, and transitive dependencies).
 

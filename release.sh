@@ -22,6 +22,7 @@ RUN_BUILD=1
 RUN_HADDOCK=1
 RUN_GC=1
 WITH_GHC=""
+STORE_DIR=""
 FORCE=0
 DRY_RUN=0
 
@@ -41,6 +42,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --with-ghc=*)
       WITH_GHC="${1#--with-ghc=}"
+      shift
+      ;;
+    --store-dir)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: --store-dir requires a PATH argument" >&2
+        exit 2
+      fi
+      STORE_DIR="$2"
+      shift 2
+      ;;
+    --store-dir=*)
+      STORE_DIR="${1#--store-dir=}"
       shift
       ;;
     --force)       FORCE=1; shift ;;
@@ -86,6 +99,9 @@ if [[ "$RUN_BUILD" -eq 1 ]]; then
   fi
   if [[ -n "$WITH_GHC" ]]; then
     build_args+=(--with-ghc "$WITH_GHC")
+  fi
+  if [[ -n "$STORE_DIR" ]]; then
+    build_args+=(--store-dir "$STORE_DIR")
   fi
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[dry-run] $SCRIPT_DIR/scripts/build-repo.sh ${build_args[*]}"
