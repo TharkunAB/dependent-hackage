@@ -33,6 +33,14 @@ subdirs = ["cfta"]
 haddock_targets = ["cfta:lib:egraph"]
 optional = false
 
+[[companions]]
+name = "dependent-cabal"
+local_path = "../dependent-cabal"
+github_repo = "TharkunAB/dependent-cabal"
+subdirs = ["."]
+haddock_targets = ["none"]
+optional = false
+
 [[subtrees]]
 name = "cabal-gild"
 path = "subtrees/cabal-gild"
