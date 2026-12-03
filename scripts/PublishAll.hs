@@ -678,17 +678,19 @@ buildCompanions repoRoot specs distDir sourcesDir includeOpt allowDirty writeMet
                                                 cabalFile <- findSingleCabal pkgDir
                                                 cabalText <- readFile cabalFile
                                                 (pNm, pVer) <- parseCabalIdentity cabalText cabalFile
+                                                let existingMeta = sourcesDir </> pNm </> pVer </> "meta.toml"
+                                                hasExistingMeta <- doesFileExist existingMeta
                                                 superseded <- hasHigherOverlayVersion sourcesDir pNm pVer
-                                                if superseded
+                                                if superseded || hasExistingMeta
                                                     then do
                                                         putStrLn
                                                             ( "[companion] deferring "
                                                                 ++ pNm
                                                                 ++ "-"
                                                                 ++ pVer
-                                                                ++ " to newer _sources/"
+                                                                ++ " to pinned _sources/"
                                                                 ++ pNm
-                                                                ++ "/* overlay"
+                                                                ++ "/* metadata"
                                                             )
                                                         pure [BuiltPackage pNm pVer "" BS.empty defaultEpoch]
                                                     else do
@@ -697,18 +699,10 @@ buildCompanions repoRoot specs distDir sourcesDir includeOpt allowDirty writeMet
                                                                 then pure mCommit
                                                                 else parseGitCommitInfo srcRepo (Just subdir)
                                                         let mRev = repoRev
-                                                            fallbackTs = maybe repoTs snd mSubCommit
-                                                            existingMeta = sourcesDir </> pNm </> pVer </> "meta.toml"
-                                                        hasExistingMeta <- doesFileExist existingMeta
-                                                        ts <-
-                                                            if hasExistingMeta
-                                                                then do
-                                                                    doc <- parseTomlFile existingMeta
-                                                                    pure (fromMaybe fallbackTs (getStr "timestamp" (tomlTop doc) >>= parseIsoUtc))
-                                                                else pure fallbackTs
+                                                            ts = maybe repoTs snd mSubCommit
                                                         pkg <- runCabalSdistIsolated pkgDir distDir ts
                                                         putStrLn ("[companion] packaged " ++ pkgName pkg ++ "-" ++ pkgVersion pkg)
-                                                        when (writeMeta && not hasExistingMeta) $
+                                                        when writeMeta $
                                                             writeCompanionMeta sourcesDir (pkgName pkg) (pkgVersion pkg) ts (compGithubRepo spec) mRev subdir
                                                         pure [pkg]
                                     pure [BuiltCompanion spec srcRepo useArchive False pkgs | not (null pkgs)]
@@ -785,6 +779,7 @@ resolveGhcAndHaddock repoRoot mCliGhc = do
             , stageRoot </> "bin" </> "ghc-pkg"
             ]
     existingGhcPkgs <- filterM doesFileExist ghcPkgCandidates
+    hSha <- sha256File haddockBin
     abiHash <- case existingGhcPkgs of
         (gp : _) -> do
             (ecB, outB, _) <- runCmdMaybe Nothing gp ["field", "base", "abi", "--simple-output"]
@@ -792,9 +787,9 @@ resolveGhcAndHaddock repoRoot mCliGhc = do
             case (ecB, trim outB, ecG, trim outG) of
                 (ExitSuccess, b, ExitSuccess, g)
                     | not (null b) && not (null g) ->
-                        pure (take 16 b ++ "-" ++ take 16 g)
-                _ -> sha256File ghcBin
-        [] -> sha256File ghcBin
+                        pure (take 16 b ++ "-" ++ take 16 g ++ "-" ++ take 16 hSha)
+                _ -> (\gSha -> take 32 gSha ++ "-" ++ take 16 hSha) <$> sha256File ghcBin
+        [] -> (\gSha -> take 32 gSha ++ "-" ++ take 16 hSha) <$> sha256File ghcBin
     pure (ghcBin, haddockBin, abiHash)
 
 -- | Locate Cabal's generated HTML directory for @<pkgName>-<pkgVersion>@ (main library or public sublibrary).
@@ -964,6 +959,7 @@ buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir 
                             ++ ")..."
                         )
                     (ec, out, err) <- runCmdMaybe (Just workSrc) "cabal" haddockArgs
+                    writeFile (workBase </> "haddock.log") (out ++ "\n" ++ err)
                     case ec of
                         ExitFailure code -> do
                             let combined = lines (out ++ "\n" ++ err)
@@ -2115,7 +2111,7 @@ writeIndexHtml repoDir sourcesDir companionSpecs compKeys packages rootKeys = do
             , "        <a href=\"https://github.com/TharkunAB/dependent-plugins\">dependent-plugins</a>"
             , "        <a href=\"https://github.com/TharkunAB/dependent-cabal\">dependent-cabal</a>"
             , "        <a href=\"https://github.com/TharkunAB/dependent-hackage\">dependent-hackage</a>"
-            , "        <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-72a72fbbf7\">Releases</a>"
+            , "        <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-85da58eb0a\">Releases</a>"
             , "      </nav>"
             , "    </div>"
             , "  </header>"
@@ -2149,14 +2145,14 @@ writeIndexHtml repoDir sourcesDir companionSpecs compKeys packages rootKeys = do
                    , "    <section id=\"setup\" class=\"section\">"
                    , "      <div class=\"section-header\">"
                    , "        <h2>cabal.project Setup</h2>"
-                   , "        <span class=\"section-sub\">Layer <code>dependent.head.hackage</code> on top of Hackage and <code>head.hackage</code> &middot; Compiler snapshot <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-72a72fbbf7\"><code>snapshot-2026-12-03-72a72fbbf7</code></a> (<code>hiVersion 84</code>)</span>"
+                   , "        <span class=\"section-sub\">Layer <code>dependent.head.hackage</code> on top of Hackage and <code>head.hackage</code> &middot; Compiler snapshot <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-85da58eb0a\"><code>snapshot-2026-12-03-85da58eb0a</code></a> (<code>hiVersion 84</code>)</span>"
                    , "      </div>"
                    , "      <div class=\"setup-box\">"
                    , "        <div class=\"setup-toolbar\">"
                    , "          <div class=\"setup-links\">"
                    , "            <a href=\"cabal.project.snippet\">Raw <code>cabal.project.snippet</code></a>"
                    , "            <span>&middot;</span>"
-                   , "            <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-72a72fbbf7\">Bindist <code>snapshot-2026-12-03-72a72fbbf7</code></a>"
+                   , "            <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/download/snapshot-2026-12-03-85da58eb0a/ghc-10.1.20261115.1-x86_64-ubuntu24.04-linux-dependent-85da58eb0a.tar.xz\">Bindist <code>snapshot-2026-12-03-85da58eb0a</code></a>"
                    , "            <span>&middot;</span>"
                    , "            <a href=\"https://github.com/TharkunAB/dependent-cabal\"><code>cabal-dependent</code> CLI</a>"
                    , "            <span>&middot;</span>"
@@ -2165,7 +2161,7 @@ writeIndexHtml repoDir sourcesDir companionSpecs compKeys packages rootKeys = do
                    , "          <button type=\"button\" id=\"copy-snippet-btn\" class=\"copy-btn\">Copy cabal.project</button>"
                    , "        </div>"
                    , "        <pre id=\"cabal-snippet-code\" class=\"code-block\"><code>" ++ escapeHtml (trimTrailingNewline cabalBlock) ++ "</code></pre>"
-                   , "        <p class=\"setup-cmd\">Fetch the overlay index and build with <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-72a72fbbf7\"><code>snapshot-2026-12-03-72a72fbbf7</code></a> (<code>hiVersion 84</code>): <code>cabal update dependent.head.hackage &amp;&amp; cabal build -w /path/to/dependent-ghc/bin/ghc</code>. Install the interface verdict inspector from <a href=\"https://github.com/TharkunAB/dependent-cabal\"><code>dependent-cabal</code></a> with <code>cabal install exe:cabal-dependent -w /path/to/dependent-ghc/bin/ghc --enable-executable-dynamic</code>.</p>"
+                   , "        <p class=\"setup-cmd\">Fetch the overlay index and build with <a href=\"https://github.com/TharkunAB/dependent-ghc/releases/tag/snapshot-2026-12-03-85da58eb0a\"><code>snapshot-2026-12-03-85da58eb0a</code></a> (<code>hiVersion 84</code>, bindist SHA-256 <code>94eeba0571eef9fcfc8b751589dbf5b3ebd26d9be83d69b00c3db31992234225</code>): <code>cabal update dependent.head.hackage &amp;&amp; cabal build -w /path/to/dependent-ghc/bin/ghc</code>. Install the interface verdict inspector from <a href=\"https://github.com/TharkunAB/dependent-cabal\"><code>dependent-cabal</code></a> with <code>cabal install exe:cabal-dependent -w /path/to/dependent-ghc/bin/ghc --enable-executable-dynamic</code>.</p>"
                    , "      </div>"
                    , "    </section>"
                    , ""
@@ -2512,7 +2508,8 @@ main = do
                     [ let pkgs' =
                             [ case Map.lookup (pkgName p) extLatestByPkg of
                                 Just extP
-                                    | parseVersionComponents (pkgVersion extP) > parseVersionComponents (pkgVersion p) ->
+                                    | null (pkgTarball p)
+                                        || parseVersionComponents (pkgVersion extP) > parseVersionComponents (pkgVersion p) ->
                                         extP
                                 _ -> p
                             | p <- bcPackages bc
