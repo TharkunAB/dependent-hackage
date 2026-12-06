@@ -1,0 +1,6 @@
+timestamp = 2026-12-06T07:34:00Z
+subdir = "dependent-transformers"
+
+[github]
+repo = "TharkunAB/dependent-libraries"
+rev = "c51a1bd56535e6f39e29a6f1efec6147e2d3276d"
