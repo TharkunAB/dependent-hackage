@@ -1,0 +1,6 @@
+timestamp = 2026-12-07T21:56:04Z
+subdir = "dependent-base"
+
+[github]
+repo = "TharkunAB/dependent-libraries"
+rev = "068536baa46c9b44e62a674c23b647824362c83a"
