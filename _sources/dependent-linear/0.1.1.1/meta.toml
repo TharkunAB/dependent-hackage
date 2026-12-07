@@ -1,0 +1,6 @@
+timestamp = 2026-12-07T08:42:45Z
+subdir = "dependent-linear"
+
+[github]
+repo = "TharkunAB/dependent-libraries"
+rev = "b2d8a14530a5caf3c88337ca7401e4d54ecadafe"
