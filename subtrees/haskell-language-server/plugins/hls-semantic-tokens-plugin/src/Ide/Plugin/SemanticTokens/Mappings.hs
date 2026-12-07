@@ -152,6 +152,9 @@ recoverFunMaskArray flattened = unflattened
     go (HAppTy _f _x)                = False
     go (HLitTy _lit)                 = False
     go (HFunTy {})                   = True
+#if MIN_VERSION_ghc(9,15,0)
+    go (HLogicalFunTy {})            = True
+#endif
     go (HQualTy _constraint b)       = b
     go (HCastTy b)                   = b
     go HCoercionTy                   = False

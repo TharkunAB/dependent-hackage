@@ -1,0 +1,16 @@
+diff --git a/src/Language/Haskell/Extension.hs b/src/Language/Haskell/Extension.hs
+--- a/src/Language/Haskell/Extension.hs	2026-11-27 01:00:00.000000000 +0100
++++ b/src/Language/Haskell/Extension.hs	2026-12-07 20:54:20.780926069 +0100
+@@ -576,6 +576,12 @@
+     LazyFieldAnnotations
+   | -- | Enable unsaturated type family applications.
+     UnsaturatedTypeFamilies
++  | -- | Enable class method header syntax.
++    ClassMethodHeaders
++  | -- | Enable sized types for termination and productivity checking.
++    SizedTypes
++  | -- | Enable logical types and termination modes.
++    LogicalTypes
+   deriving (Generic, Show, Read, Eq, Ord, Enum, Bounded, Data)
+ 
+ instance Binary KnownExtension

@@ -1,3 +1,6 @@
-# Built from monorepo subtree: subtrees/haskell-language-server/ghcide
 timestamp = 2026-12-02T21:43:08Z
-subtree = "subtrees/haskell-language-server/ghcide"
+subdir = "subtrees/haskell-language-server/ghcide"
+
+[github]
+repo = "TharkunAB/dependent-hackage"
+rev = "e4a06be3b183b7576feddf3e8e90757e7ccef62a"

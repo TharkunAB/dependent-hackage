@@ -41,7 +41,7 @@ import           Development.IDE.Spans.Common         (ArgDocMap, DocMap,
                                                        SpanDocUris (SpanDocUris),
                                                        spanDocToMarkdown)
 import           GHC.Core.Map.Type                    (deBruijnize)
-import           GHC.Core.Type                        (FunTyFlag (FTF_T_T),
+import           GHC.Core.Type                        (FunTyFlag (FTF_T_T, FTF_Logical),
                                                        Type, dropForAlls,
                                                        splitFunTy_maybe)
 import           GHC.Data.Maybe                       (rightToMaybe)
@@ -263,6 +263,7 @@ splitFunTysIgnoringForAll ty = case ty & dropForAlls & splitFunTy_maybe of
 
 notTypeConstraint :: (Type, Maybe FunTyFlag) -> Bool
 notTypeConstraint (_type, Just FTF_T_T) = True
+notTypeConstraint (_type, Just FTF_Logical) = True
 notTypeConstraint (_type, Nothing)      = True
 notTypeConstraint _                     = False
 

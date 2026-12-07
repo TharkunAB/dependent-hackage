@@ -1,0 +1,11 @@
+diff --git a/src/HieDb/Utils.hs b/src/HieDb/Utils.hs
+--- a/src/HieDb/Utils.hs	2026-11-27 01:00:00.000000000 +0100
++++ b/src/HieDb/Utils.hs	2026-12-07 20:54:20.781055232 +0100
+@@ -97,6 +97,7 @@
+         HForAllTy ma ((_ , a),_) b -> mapM_ next [ma, a, b]
+         HExistsTy _ (_, k) b -> mapM_ next [k, b]
+         HFunTy ma m a b -> mapM_ next [ma, m, a, b]
++        HLogicalFunTy ma m a b -> mapM_ next [ma, m, a, b]
+ #else
+         HForAllTy ((_ , a),_) b -> mapM_ next [a,b]
+         HFunTy a b c -> mapM_ next [a,b,c]

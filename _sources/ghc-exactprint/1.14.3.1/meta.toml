@@ -1,3 +1,6 @@
-# Built from monorepo subtree: subtrees/ghc-exactprint
 timestamp = 2026-12-02T21:43:07Z
-subtree = "subtrees/ghc-exactprint"
+subdir = "subtrees/ghc-exactprint"
+
+[github]
+repo = "TharkunAB/dependent-hackage"
+rev = "e4a06be3b183b7576feddf3e8e90757e7ccef62a"

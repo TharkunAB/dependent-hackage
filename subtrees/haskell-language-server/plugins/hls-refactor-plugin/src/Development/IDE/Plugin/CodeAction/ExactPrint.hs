@@ -496,7 +496,7 @@ extendImportViaParent df parent child (L l it@ImportDecl{..})
       l'' <- uniqueSrcSpanT
       srcParent <- uniqueSrcSpanT
       srcChild <- uniqueSrcSpanT
-      parentRdr <- liftParseAST df parent
+      parentRdr :: LocatedAn NameAnn RdrName <- liftParseAST df parent
       let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
           isParentOperator = hasParen parent
 #if MIN_VERSION_ghc(9,11,0)

@@ -548,6 +548,7 @@ typeLocationsAtPoint withHieDb lookupModule _ideOptions pos (HAR _ ast _ _ hieKi
             HForAllTy ma ((_bndr, k), _) a -> getTypes' [ma, k, a]
             HExistsTy _ (_bndr, k) a -> getTypes' [k, a]
             HFunTy ma a b c -> getTypes' [ma, a, b, c]
+            HLogicalFunTy ma a b c -> getTypes' [ma, a, b, c]
 #else
             HForAllTy _ a -> getTypes' [a]
             HFunTy a b c -> getTypes' [a,b,c]
@@ -598,6 +599,7 @@ namesInHieType (HDepFunTy _ (mult, binder, arg) res) = binder : namesInHieTypeFi
 namesInHieType (HForAllTy ma ((binder, constraint), _) body) = binder : namesInHieTypeFix ma ++ namesInHieTypeFix constraint ++ namesInHieTypeFix body
 namesInHieType (HExistsTy _ (binder, kind) body) = binder : namesInHieTypeFix kind ++ namesInHieTypeFix body
 namesInHieType (HFunTy ma mult arg res) = namesInHieTypeFix ma ++ namesInHieTypeFix mult ++ namesInHieTypeFix arg ++ namesInHieTypeFix res
+namesInHieType (HLogicalFunTy ma mult arg res) = namesInHieTypeFix ma ++ namesInHieTypeFix mult ++ namesInHieTypeFix arg ++ namesInHieTypeFix res
 #else
 namesInHieType (HForAllTy ((binder, constraint), _) body) = binder : namesInHieTypeFix constraint ++ namesInHieTypeFix body
 namesInHieType (HFunTy mult arg res) = namesInHieTypeFix mult ++ namesInHieTypeFix arg ++ namesInHieTypeFix res

@@ -1841,6 +1841,8 @@ coreFileToCgGuts session iface details core_file = do
 #if MIN_VERSION_ghc(10,1,0)
                 emptyHpcInfo
                 True
+                True
+                mempty
 #endif
 
 coreFileToLinkable :: LinkableType -> HscEnv -> ModSummary -> ModIface -> ModDetails -> CoreFile -> LinkableFingerprint -> IO ([FileDiagnostic], Maybe HomeModInfo)

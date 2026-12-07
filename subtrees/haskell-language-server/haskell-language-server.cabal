@@ -1,7 +1,7 @@
 cabal-version:      3.4
 category:           Development
 name:               haskell-language-server
-version:            2.15.0.1
+version:            2.15.0.2
 synopsis:           LSP server for GHC
 description:
   Please see the README on GitHub at <https://github.com/haskell/haskell-language-server#readme>
@@ -136,7 +136,7 @@ library hls-cabal-fmt-plugin
   build-depends:
     , directory
     , filepath
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , hls-plugin-api  == 2.15.0.0
     , lens
     , lsp-types
@@ -193,7 +193,7 @@ library hls-cabal-gild-plugin
   build-depends:
     , directory
     , filepath
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , hls-plugin-api  == 2.15.0.0
     , lsp-types
     , text
@@ -276,7 +276,7 @@ library hls-cabal-plugin
     , directory
     , filepath
     , extra                 >=1.7.4
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hashable
     , hls-plugin-api        == 2.15.0.0
     , hls-graph             == 2.15.0.0
@@ -356,7 +356,7 @@ library hls-class-plugin
     , extra
     , ghc
     , ghc-exactprint  >= 1.5 && < 1.15
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , hls-graph
     , hls-plugin-api  == 2.15.0.0
     , lens
@@ -413,7 +413,7 @@ library hls-call-hierarchy-plugin
     , containers
     , extra
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hiedb                 ^>= 0.8.0.0
     , hls-plugin-api        == 2.15.0.0
     , lens
@@ -487,7 +487,7 @@ library hls-eval-plugin
     , filepath
     , ghc
     , ghc-boot-th
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-graph
     , hls-plugin-api        == 2.15.0.0
     , lens
@@ -550,7 +550,7 @@ library hls-explicit-imports-plugin
     , containers
     , deepseq
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-graph
     , hls-plugin-api        == 2.15.0.0
     , lens
@@ -602,7 +602,7 @@ library hls-case-split-plugin
     , extra
     , ghc
     , haskell-language-server:hls-refactor-plugin
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lens
     , lsp
@@ -660,7 +660,7 @@ library hls-rename-plugin
     , containers
     , filepath
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hashable
     , hiedb                 ^>= 0.8.0.0
     , hls-plugin-api        == 2.15.0.0
@@ -732,7 +732,7 @@ library hls-retrie-plugin
     , ghc
     , ghc-boot-th
     , ghc-exactprint
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hashable
     , hls-plugin-api        == 2.15.0.0
     , haskell-language-server:hls-exactprint-utils
@@ -806,7 +806,7 @@ library hls-hlint-plugin
     , containers
     , deepseq
     , filepath
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hashable
     , hlint                 >= 3.5 && < 3.11
     , hls-plugin-api        == 2.15.0.0
@@ -950,7 +950,7 @@ library hls-signature-help-plugin
   build-depends:
     , containers
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lsp-types
     , text
@@ -997,7 +997,7 @@ library hls-pragmas-plugin
     , aeson
     , extra
     , fuzzy
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lens
     , lsp
@@ -1048,7 +1048,7 @@ library hls-splice-plugin
     , extra
     , foldl
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , haskell-language-server:hls-refactor-plugin
     , lens
@@ -1099,7 +1099,7 @@ library hls-alternate-number-format-plugin
   build-depends:
     , containers
     , extra
-    , ghcide               == 2.15.0.1
+    , ghcide               == 2.15.0.2
     , ghc-boot-th
     , hls-graph
     , hls-plugin-api       == 2.15.0.0
@@ -1160,7 +1160,7 @@ library hls-qualify-imported-names-plugin
   build-depends:
     , containers
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lens
     , lsp
@@ -1214,7 +1214,7 @@ library hls-code-range-plugin
     , deepseq
     , extra
     , ghc
-    , ghcide           == 2.15.0.1
+    , ghcide           == 2.15.0.2
     , hashable
     , hls-plugin-api   == 2.15.0.0
     , lens
@@ -1266,7 +1266,7 @@ library hls-change-type-signature-plugin
   exposed-modules:  Ide.Plugin.ChangeTypeSignature
   hs-source-dirs:   plugins/hls-change-type-signature-plugin/src
   build-depends:
-    , ghcide           == 2.15.0.1
+    , ghcide           == 2.15.0.2
     , hls-plugin-api   == 2.15.0.0
     , lens
     , lsp-types
@@ -1326,7 +1326,7 @@ library hls-gadt-plugin
     , containers
     , extra
     , ghc
-    , ghcide                 == 2.15.0.1
+    , ghcide                 == 2.15.0.2
     , ghc-exactprint
     , hls-plugin-api         == 2.15.0.0
     , haskell-language-server:hls-refactor-plugin
@@ -1373,7 +1373,7 @@ library hls-explicit-fixity-plugin
   hs-source-dirs:   plugins/hls-explicit-fixity-plugin/src
   build-depends:
     , containers
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lsp                   >=2.8
     , text
@@ -1414,7 +1414,7 @@ library hls-explicit-record-fields-plugin
   exposed-modules:  Ide.Plugin.ExplicitFields
   build-depends:
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lsp
     , lens
@@ -1514,7 +1514,7 @@ library hls-fourmolu-plugin
     , filepath
     , fourmolu        ^>= 0.14 || ^>= 0.15 || ^>= 0.16 || ^>=0.17 || ^>=0.18 || ^>=0.19 || ^>=0.20 || ^>=0.21
     , ghc-boot-th
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , hls-plugin-api  == 2.15.0.0
     , lens
     , lsp             ^>= 2.8
@@ -1572,7 +1572,7 @@ library hls-ormolu-plugin
     , extra
     , filepath
     , ghc-boot-th
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , hls-plugin-api  == 2.15.0.0
     , lsp
     , mtl
@@ -1632,7 +1632,7 @@ library hls-tilia-plugin
     , extra
     , filepath
     , ghc
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , hls-plugin-api  == 2.15.0.0
     , lsp
     , mtl
@@ -1689,7 +1689,7 @@ library hls-stylish-haskell-plugin
     , directory
     , filepath
     , ghc-boot-th
-    , ghcide           == 2.15.0.1
+    , ghcide           == 2.15.0.2
     , hls-plugin-api   == 2.15.0.0
     , lsp-types
     , mtl
@@ -1760,7 +1760,7 @@ library hls-refactor-plugin
     , bytestring
     , ghc-boot
     , regex-tdfa
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , haskell-language-server:hls-exactprint-utils
     , hls-plugin-api        == 2.15.0.0
     , lsp
@@ -1844,7 +1844,7 @@ library hls-semantic-tokens-plugin
     , text-rope
     , mtl                   >= 2.2
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , hls-plugin-api        == 2.15.0.0
     , lens
     , lsp                    >=2.8
@@ -1875,7 +1875,7 @@ test-suite hls-semantic-tokens-plugin-tests
     , containers
     , data-default
     , filepath
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , haskell-language-server:hls-semantic-tokens-plugin
     , hls-plugin-api        == 2.15.0.0
     , hls-test-utils        == 2.15.0.0
@@ -1908,7 +1908,7 @@ library hls-notes-plugin
   hs-source-dirs:     plugins/hls-notes-plugin/src
   build-depends:
     , array
-    , ghcide == 2.15.0.1
+    , ghcide == 2.15.0.2
     , hls-graph == 2.15.0.0
     , hls-plugin-api == 2.15.0.0
     , lens
@@ -1955,7 +1955,7 @@ library hls-exactprint-utils
   build-depends:
     , ghc
     , ghc-exactprint
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , lsp             >=2.8
     , text
     , text-rope
@@ -1990,7 +1990,7 @@ library hls-export-plugin
     , ghc
     , ghc-boot-th
     , ghc-exactprint
-    , ghcide          == 2.15.0.1
+    , ghcide          == 2.15.0.2
     , haskell-language-server:hls-exactprint-utils
     , hls-plugin-api  == 2.15.0.0
     , lens
@@ -2078,7 +2078,7 @@ library
     , extra
     , filepath
     , ghc
-    , ghcide                == 2.15.0.1
+    , ghcide                == 2.15.0.2
     , githash               >=0.1.6.1
     , hie-bios
     , hls-plugin-api        == 2.15.0.0

@@ -1,0 +1,59 @@
+diff --git a/src/Interface.hs b/src/Interface.hs
+--- a/src/Interface.hs	2026-12-03 00:31:03.000000000 +0100
++++ b/src/Interface.hs	2026-12-07 20:32:06.355165970 +0100
+@@ -27,7 +27,7 @@
+ import GHC.Types.FieldLabel (FieldLabel (..), FieldSelectors (NoFieldSelectors))
+ import GHC.Types.Name (Name, nameModule_maybe, nameNameSpace, nameOccName, stableNameCmp)
+ import GHC.Types.Name.Occurrence (fieldOcc_maybe, isDataConNameSpace, isFieldNameSpace, isTcClsNameSpace, isTermVarOrFieldNameSpace, occNameString)
+-import GHC.Types.Totality (TotalityInfo (..), TotalityProvenance (..), TotalityVerdict (..))
++import GHC.Types.Totality (DFunFieldTotality (..), TotalityAssumptions (..), TotalityInfo (..), TotalityProvenance (..), TotalityVerdict (..))
+ import GHC.Unit.Module.ModIface (ModIface, mi_decls, mi_exports, mi_module, mi_semantic_module)
+ import GHC.Unit.Types (Module, moduleName, moduleNameString, moduleUnitId, unitIdString)
+ import GHC.Utils.Outputable (showPprUnsafe)
+@@ -83,7 +83,9 @@
+ requirementFailure :: Metadata -> Maybe String
+ requirementFailure entry = case entry of
+     Recorded (TotalityFun (VerdictTotal _)) -> Nothing
++    Recorded (TotalityFun (VerdictProductive _)) -> Just "productive"
+     Recorded (TotalityFun (VerdictTotalAssuming _)) -> Just "assumed"
++    Recorded (TotalityFun (VerdictTotalPendingBoot {})) -> Just "pending-boot"
+     Recorded (TotalityFun (VerdictNotTotal _ _)) -> Just "not-total"
+     Recorded (TotalityFun (VerdictUnknown _ _)) -> Just "unknown"
+     _ -> Just (entryKind entry)
+@@ -97,7 +99,7 @@
+     NoId -> "no-id-declaration"
+     Recorded TotalityUnchecked -> "unchecked"
+     Recorded (TotalityFun _) -> "value"
+-    Recorded (TotalityDFun _) -> "dictionary"
++    Recorded (TotalityDFunInfo _ _) -> "dictionary"
+     Recorded (TotalityDefault _ _) -> "default-method"
+ 
+ -- | Report the verdict of a value, dictionary, or default method.
+@@ -106,14 +108,25 @@
+   where
+     fields = case entry of
+         Recorded (TotalityFun verdict) -> ["verdict" .= verdictJSON verdict]
+-        Recorded (TotalityDFun verdicts) -> ["fields" .= map verdictJSON verdicts]
++        Recorded (TotalityDFunInfo verdict dfunFields) ->
++            ["verdict" .= verdictJSON verdict, "fields" .= map dfunFieldJSON dfunFields]
+         Recorded (TotalityDefault verdict selects) -> ["verdict" .= verdictJSON verdict, "selects" .= selects]
+         _ -> []
+ 
++dfunFieldJSON :: DFunFieldTotality -> Value
++dfunFieldJSON field = case field of
++    DFunField verdict _ -> verdictJSON verdict
++    DFunSuperField verdict _ _ -> verdictJSON verdict
++    DFunParamField slot path ->
++        object ["status" .= ("param-field" :: String), "slot" .= slot, "path" .= path]
++
+ verdictJSON :: TotalityVerdict -> Value
+ verdictJSON verdict = case verdict of
+     VerdictTotal provenance -> status "checked-total" ["origin" .= origin provenance]
+-    VerdictTotalAssuming assumptions -> status "assumed" ["assumptions" .= map nameJSON assumptions]
++    VerdictProductive provenance -> status "checked-productive" ["origin" .= origin provenance]
++    VerdictTotalAssuming assumptions -> status "assumed" ["assumptions" .= map nameJSON (concat (maybe [] id (taTerminating assumptions) : [maybe [] id (taTrusted assumptions)]))]
++    VerdictTotalPendingBoot provenance _ boots ->
++        status "pending-boot" ["origin" .= origin provenance, "boots" .= map nameJSON boots]
+     VerdictNotTotal reason culprit -> status "not-total" (explain reason culprit)
+     VerdictUnknown reason culprit -> status "unknown" (explain reason culprit)
+   where

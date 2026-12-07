@@ -1,0 +1,171 @@
+diff -ruN a/hiedb.cabal b/hiedb.cabal
+--- a/hiedb.cabal	2001-09-09 03:46:40.000000000 +0200
++++ b/hiedb.cabal	2026-11-28 01:03:13.199018868 +0100
+@@ -31,7 +31,7 @@
+ 
+ common common-options
+   default-language:    Haskell2010
+-  build-depends:       base >= 4.12 && < 4.23
++  build-depends:       base >= 4.12 && < 5
+   ghc-options:         -Wall
+                        -Wcompat
+                        -Widentities
+@@ -62,7 +62,7 @@
+                        HieDb.Dump,
+                        HieDb.Html,
+                        HieDb.Run
+-  build-depends:       ghc >= 8.6 && < 9.15
++  build-depends:       ghc >= 8.6 && < 10.3
+                      , array
+                      , containers
+                      , filepath
+diff -ruN a/src/HieDb/Compat.hs b/src/HieDb/Compat.hs
+--- a/src/HieDb/Compat.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/HieDb/Compat.hs	2026-11-28 01:03:13.214079875 +0100
+@@ -12,6 +12,11 @@
+     , mkModuleName
+     , moduleName
+     , moduleNameString
++#if __GLASGOW_HASKELL__ >= 1000
++    , hsModuleName
++    , GeneratedSrcSpanDetails(..)
++#endif
++    , hieTypeExtraName
+     , Fingerprint
+     , unpackFS
+     , readHexFingerprint
+@@ -103,7 +108,11 @@
+ import GHC.Types.Name.Cache
+ import GHC.Types.Unique.Supply
+ import GHC.Unit.Types
+-#if __GLASGOW_HASKELL__ >= 905
++#if __GLASGOW_HASKELL__ >= 1000
++import GHC.Unit.Module.Name
++import GHC.CmmToLlvm.Config
++import qualified Language.Haskell.Syntax.Basic as Basic
++#elif __GLASGOW_HASKELL__ >= 905
+ import Language.Haskell.Syntax.Module.Name
+ import GHC.CmmToLlvm.Config
+ import Language.Haskell.Syntax.Basic
+@@ -191,11 +200,23 @@
+ type NameCacheUpdater = NameCache
+ #endif
+ 
+-#if __GLASGOW_HASKELL__ < 905
++#if __GLASGOW_HASKELL__ >= 1000
++field_label :: Basic.FieldLabelString -> FastString
++field_label = mkFastStringShortText . Basic.field_label
++#elif __GLASGOW_HASKELL__ < 905
+ field_label :: a -> a
+ field_label = id
+ #endif
+ 
++hieTypeExtraName :: HieType a -> Maybe Name
++#if __GLASGOW_HASKELL__ >= 1000
++hieTypeExtraName (HTermVarTy n) = Just n
++hieTypeExtraName (HTermAppTy n _) = Just n
++hieTypeExtraName _ = Nothing
++#else
++hieTypeExtraName _ = Nothing
++#endif
++
+ dfs :: Ord a => Graph.AdjacencyMap a -> [a] -> [a]
+ #if MIN_VERSION_algebraic_graphs(0,7,0)
+ dfs = Graph.dfs
+diff -ruN a/src/HieDb/Create.hs b/src/HieDb/Create.hs
+--- a/src/HieDb/Create.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/HieDb/Create.hs	2026-11-28 01:03:13.199718233 +0100
+@@ -254,6 +254,7 @@
+   forM arr $ \case
+     HTyVarTy n -> addName n
+     HTyConApp tc _ -> addName (ifaceTyConName tc)
++    t | Just n <- hieTypeExtraName t -> addName n
+     _ -> pure Nothing
+   where
+     addName :: Name -> IO (Maybe Int64)
+diff -ruN a/src/HieDb/Run.hs b/src/HieDb/Run.hs
+--- a/src/HieDb/Run.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/HieDb/Run.hs	2026-11-28 01:03:13.200018997 +0100
+@@ -459,7 +459,11 @@
+   let idents = M.toList $ nodeIdentifiers x
+   forM_ idents $ \(ident,inf) -> do
+     case ident of
++#if __GLASGOW_HASKELL__ >= 1000
++      Left mdl -> putStrLn $ "Module: " ++ moduleNameString (hsModuleName mdl)
++#else
+       Left mdl -> putStrLn $ "Module: " ++ moduleNameString mdl
++#endif
+       Right nm -> do
+         case nameModule_maybe nm of
+           Nothing -> pure ()
+diff -ruN a/src/HieDb/Utils.hs b/src/HieDb/Utils.hs
+--- a/src/HieDb/Utils.hs	2001-09-09 03:46:40.000000000 +0200
++++ b/src/HieDb/Utils.hs	2026-11-28 01:03:13.200302746 +0100
+@@ -41,7 +41,11 @@
+ import Data.IntMap.Strict (IntMap)
+ import Data.IntSet (IntSet)
+ import Control.Monad (guard, unless)
++#if __GLASGOW_HASKELL__ >= 1000
++import GHC.Types.Name.Cache (newNameCache)
++#else
+ import GHC.Builtin.Utils
++#endif
+ 
+ #if __GLASGOW_HASKELL__ >= 903
+ import Control.Concurrent.MVar (readMVar)
+@@ -82,10 +86,21 @@
+       let next = go (depth + 1)
+       case arr A.! i of
+         HTyVarTy _ -> pure ()
++#if __GLASGOW_HASKELL__ >= 1000
++        HTermVarTy _ -> pure ()
++        HTermAppTy _ a -> next a
++        HDepFunTy _ (m, _, d) r -> mapM_ next [m, d, r]
++#endif
+         HAppTy x (HieArgs xs) -> mapM_ next (x:map snd xs)
+         HTyConApp _ (HieArgs xs) -> mapM_ (next . snd) xs
++#if __GLASGOW_HASKELL__ >= 1000
++        HForAllTy ma ((_ , a),_) b -> mapM_ next [ma, a, b]
++        HExistsTy _ (_, k) b -> mapM_ next [k, b]
++        HFunTy ma m a b -> mapM_ next [ma, m, a, b]
++#else
+         HForAllTy ((_ , a),_) b -> mapM_ next [a,b]
+         HFunTy a b c -> mapM_ next [a,b,c]
++#endif
+         HQualTy a b -> mapM_ next [a,b]
+         HLitTy _ -> pure ()
+         HCastTy a -> go depth a
+@@ -93,7 +108,9 @@
+ 
+ makeNc :: IO NameCache
+ makeNc = do
+-#if __GLASGOW_HASKELL__ >= 903
++#if __GLASGOW_HASKELL__ >= 1000
++  newNameCache
++#elif __GLASGOW_HASKELL__ >= 903
+   initNameCache 'r' knownKeyNames
+ #else
+   uniq_supply <- mkSplitUniqSupply 'r'
+@@ -139,6 +156,10 @@
+   return $ case lookupOrigNameCache nsns mdl occ of
+     Just name -> case nameSrcSpan name of
+       RealSrcSpan sp _ -> Right (sp, mdl)
++#if __GLASGOW_HASKELL__ >= 1000
++      GeneratedSrcSpan (OrigSpan sp) -> Right (sp, mdl)
++      GeneratedSrcSpan UnhelpfulGenerated -> Left $ NameUnhelpfulSpan name "<generated>"
++#endif
+       UnhelpfulSpan msg -> Left $ NameUnhelpfulSpan name (unpackFS $ unhelpfulSpanFS msg)
+     Nothing -> Left $ NameNotFound occ (Just $ moduleName mdl) (Just $ moduleUnit mdl)
+ 
+@@ -206,7 +227,11 @@
+             sc = srcSpanStartCol sp
+             el = srcSpanEndLine sp
+             ec = srcSpanEndCol sp
++#if __GLASGOW_HASKELL__ >= 1000
++          Just $ ImportRow path (hsModuleName modName) sl sc el ec
++#else
+           Just $ ImportRow path modName sl sc el ec
++#endif
+     goImport _ = Nothing
+ 
+     goDec (Right name,(_,dets))

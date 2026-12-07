@@ -668,7 +668,7 @@ balanceSameLineComments (L la (Match anm mctxt pats (GRHSs x grhss lb)))
 -- ---------------------------------------------------------------------
 
 addModuleCommentOrigDeltas :: ParsedSource -> ParsedSource
-addModuleCommentOrigDeltas (L l m@(HsModule (XModulePs an _lo _ _) _mn _exps _imps _decls)) = L l (m { hsmodExt = (hsmodExt m){ hsmodAnn = an' } })
+addModuleCommentOrigDeltas (L l m@(HsModule (XModulePs an _lo _ _ _) _mn _exps _imps _decls)) = L l (m { hsmodExt = (hsmodExt m){ hsmodAnn = an' } })
   where
     an' = addCommentOrigDeltasAnn an
 
@@ -792,10 +792,10 @@ class (Data t) => HasDecls t where
 -- ---------------------------------------------------------------------
 
 instance HasDecls ParsedSource where
-  hsDecls (L _ (HsModule (XModulePs _ _lo _ _) _mn _exps _imps decls)) = decls
+  hsDecls (L _ (HsModule (XModulePs _ _lo _ _ _) _mn _exps _imps decls)) = decls
 
-  replaceDecls (L l (HsModule (XModulePs a lo deps haddocks) mname exps imps _decls)) decls
-    = (L l (HsModule (XModulePs a lo deps haddocks) mname exps imps decls))
+  replaceDecls (L l (HsModule (XModulePs a lo deps trusted haddocks) mname exps imps _decls)) decls
+    = (L l (HsModule (XModulePs a lo deps trusted haddocks) mname exps imps decls))
 
 -- ---------------------------------------------------------------------
 
