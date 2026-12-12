@@ -36,7 +36,7 @@ import Ormolu.Utils
 
 p_sigDecl :: Sig GhcPs -> R ()
 p_sigDecl = \case
-  TypeSig (AnnSig _ fixityTag _) _ [tc] hswc
+  TypeSig (AnnSig _ fixityTag _, []) _ [tc] hswc
     | isTcClsNameSpace (occNameSpace (rdrNameOcc (unLoc tc))),
       L _ (HsSig _ outer rhs) <- hswc_body hswc ->
         let fixity = if isJust fixityTag then Infix else Prefix
@@ -48,11 +48,11 @@ p_sigDecl = \case
                       InferredSpec -> HsBndrInvisible noAnn
               ]
          in p_synDecl tc fixity (mkHsQTvs tvbs) rhs
-  TypeSig _ mods names hswc -> do
+  TypeSig (_, modes) mods names hswc -> do
     unless (null mods) $ do
       p_hsModifiers (located' p_hsType) mods
       space
-    p_typeSig True names (hswc_body hswc)
+    p_typeSig True names modes (hswc_body hswc)
   PatSynSig _ names sigType -> p_patSynSig names sigType
   ClassOpSig _ def names sigType -> p_classOpSig def names sigType
   FixSig _ sig -> p_fixSig sig
@@ -63,6 +63,12 @@ p_sigDecl = \case
   SpecInstSig _ sigType -> p_specInstSig sigType
   MinimalSig _ booleanFormula -> p_minimalSig booleanFormula
   CompleteMatchSig _ cs ty -> p_completeSig cs ty
+  TerminatingSig _ name -> pragma "TERMINATING" (inci (p_rdrName name))
+  TotalSig _ name -> pragma "TOTAL" (inci (p_rdrName name))
+  PartialSig _ name -> pragma "PARTIAL" (inci (p_rdrName name))
+  CoinductiveSig _ name -> pragma "COINDUCTIVE" (inci (p_rdrName name))
+  TrustedSig _ name -> pragma "TRUSTED" (inci (p_rdrName name))
+  ProgrammaticSig _ name -> pragma "PROGRAMMATIC" (inci (p_rdrName name))
   SCCFunSig _ name literal -> p_sccSig name literal
 
 p_typeSig ::
@@ -70,18 +76,30 @@ p_typeSig ::
   Bool ->
   -- | Names (before @::@)
   [LocatedN RdrName] ->
+  -- | Declaration modes written after @::@
+  [LHsModifier GhcPs] ->
   -- | Type
   LHsSigType GhcPs ->
   R ()
-p_typeSig _ [] _ = return () -- should not happen though
-p_typeSig indentTail (n : ns) sigType = do
+p_typeSig _ [] _ _ = return () -- should not happen though
+p_typeSig indentTail (n : ns) modes sigType = do
   p_rdrName n
   if null ns
-    then p_typeAscription sigType
+    then ascription
     else inciIf indentTail $ do
       commaDel
       sep commaDel p_rdrName ns
-      p_typeAscription sigType
+      ascription
+  where
+    ascription
+      | null modes = p_typeAscription sigType
+      | otherwise = inci $ do
+          space
+          token'dcolon
+          breakpoint
+          p_hsModifiers (located' p_hsType) modes
+          space
+          located' p_hsType (hsSigTypeToType <$> sigType)
 
 p_typeAscription ::
   LHsSigType GhcPs ->
@@ -95,7 +113,7 @@ p_patSynSig ::
   R ()
 p_patSynSig names sigType = do
   txt "pattern"
-  let body = p_typeSig False names sigType
+  let body = p_typeSig False names [] sigType
   if length names > 1
     then breakpoint >> inci body
     else space >> body
@@ -110,7 +128,7 @@ p_classOpSig ::
   R ()
 p_classOpSig def names sigType = do
   when def (txt "default" >> space)
-  p_typeSig True names sigType
+  p_typeSig True names [] sigType
 
 p_fixSig ::
   FixitySig GhcPs ->

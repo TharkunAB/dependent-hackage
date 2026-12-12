@@ -47,6 +47,18 @@ repository dependent.head.hackage
   url: file+noindex:///path/to/dependent-hackage/_repo/package
 ```
 
+## Dependent Haskell tools
+
+Use [the cabal-dh build instructions](cabal-dh/README.md) to build a
+separate Cabal executable with Cabal-syntax 3.18.2.2. It recognises
+`LogicalData`, `Logical` and `GAcoDTs` in package descriptions. An
+existing Cabal executable keeps the parser that it was built with.
+
+Build Fourmolu 0.21.0.1 with the same compiler that you use for your
+project. Cabal selects the copattern printer when that compiler supports
+`GAcoDTs`. Enable the syntax in the module or in `default-extensions`.
+For a standalone file you can also pass `--ghc-opt=-XGAcoDTs`.
+
 ## Included packages
 
 - Companion libraries ([`TharkunAB/dependent-libraries`](https://github.com/TharkunAB/dependent-libraries) and [`TharkunAB/cfta`](https://github.com/TharkunAB/cfta)): `dependent-base`, `dependent-math`, `dependent-containers`, `dependent-linear`, `dependent-array`, `dependent-transformers`, `dependent-mtl`, `dependent-stm`, and `cfta` (`cfta:egraph` proof-producing and slotted e-graphs).

@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
@@ -312,6 +313,9 @@ manualExts =
     MultilineStrings, -- """""" is parsed differently
     DependentTypes -- steals foreach, exists, and some in types
   ]
+#ifdef FOURMOLU_GACODTS
+    ++ [GAcoDTs] -- parses the observer and producer separately
+#endif
 
 -- | Run a 'GHC.P' computation.
 runParser ::

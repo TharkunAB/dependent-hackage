@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE MultiWayIf #-}
@@ -61,6 +62,7 @@ import Ormolu.Utils
 -- | Style of a group of equations.
 data MatchGroupStyle
   = Function (LocatedN RdrName)
+  | Copattern (LocatedN RdrName) (LocatedN RdrName) SrcSpan
   | PatternBind
   | Case
   | Lambda
@@ -133,14 +135,25 @@ p_matchGroup' placer render style mg@MG {..} = do
 -- ‘RdrNames’ used in the equations may have different “decorations” (such as
 -- backticks and parentheses) associated with them. It is necessary to use
 -- the per-equation names obtained from the 'm_ctxt' of a 'Match'. This
--- function replaces the function name inside 'Function' accordingly.
+-- function also recovers the observation of a copattern, when present.
 adjustMatchGroupStyle ::
   Match GhcPs body ->
   MatchGroupStyle ->
   MatchGroupStyle
 adjustMatchGroupStyle m = \case
-  Function _ | FunRhs {mc_fun = f} <- m_ctxt m -> Function f
+  Function _ | FunRhs {mc_fun = f, mc_an = ann} <- m_ctxt m ->
+    case copatternHead ann of
+      Just (observer, bracketsSpan) -> Copattern observer f bracketsSpan
+      Nothing -> Function f
   style -> style
+
+-- | Read the written observation and the span of the producer's parentheses.
+copatternHead :: AnnFunRhs -> Maybe (LocatedN RdrName, SrcSpan)
+#ifdef FOURMOLU_GACODTS
+copatternHead AnnFunRhs {afr_copattern = Just (AnnCopattern observer open close)} =
+  Just (observer, combineSrcSpans (getEpTokenSrcSpan open) (getEpTokenSrcSpan close))
+#endif
+copatternHead _ = Nothing
 
 matchStrictness :: Match id body -> SrcStrictness
 matchStrictness = \case
@@ -205,10 +218,13 @@ p_match' placer render style isInfix patMods strictness m_pats GRHSs {..} = do
     Nothing ->
       False <$ case style of
         Function name -> p_rdrName name
+        Copattern observer name _ -> p_rdrName observer >> space >> p_rdrName name
         _ -> return ()
     Just ne_pats@(head_pat :| tail_pats) -> do
       let combinedSpans = case style of
             Function name -> combineSrcSpans (getLocA name) patSpans
+            Copattern observer _ bracketsSpan ->
+              combineSrcSpans (getLocA observer) (combineSrcSpans bracketsSpan patSpans)
             _ -> patSpans
           patSpans = combineSrcSpans' (getLocA <$> ne_pats)
           containsOrPat = everything (||) $ \b -> case cast @_ @(Pat GhcPs) b of
@@ -226,6 +242,16 @@ p_match' placer render style isInfix patMods strictness m_pats GRHSs {..} = do
               (Choice.fromBool indentBody)
               (p_rdrName name)
               (located' p_pat <$> m_pats)
+          Copattern observer name bracketsSpan -> do
+            p_rdrName observer
+            space
+            located (L bracketsSpan ()) $ \_ ->
+              parens N $
+                p_infixDefHelper
+                  (Choice.fromBool False)
+                  (Choice.fromBool indentBody)
+                  (p_rdrName name)
+                  (located' p_pat <$> m_pats)
           PatternBind -> stdCase
           Case -> stdCase
           Lambda -> do
@@ -249,11 +275,13 @@ p_match' placer render style isInfix patMods strictness m_pats GRHSs {..} = do
   let -- Calculate the position of the end of the patterns. This is useful
       -- when we decide whether to put certain constructions in hanging
       -- positions.
-      endOfPats = case NE.nonEmpty m_pats of
-        Nothing -> case style of
-          Function name -> Just (getLocA name)
-          _ -> Nothing
-        Just pats -> (Just . getLocA . NE.last) pats
+      endOfPats = case style of
+        Copattern _ _ bracketsSpan -> Just bracketsSpan
+        _ -> case NE.nonEmpty m_pats of
+          Nothing -> case style of
+            Function name -> Just (getLocA name)
+            _ -> Nothing
+          Just pats -> (Just . getLocA . NE.last) pats
       hasGuards = withGuards grhssGRHSs
       grhssSpan =
         combineSrcSpans' $
@@ -303,6 +331,8 @@ p_match' placer render style isInfix patMods strictness m_pats GRHSs {..} = do
       case style of
         Function _ | hasGuards -> return ()
         Function _ -> space >> inci (txt "=")
+        Copattern {} | hasGuards -> return ()
+        Copattern {} -> space >> inci (txt "=")
         PatternBind | hasGuards -> return ()
         PatternBind -> space >> inci (txt "=")
         s | isCase s && hasGuards -> return ()

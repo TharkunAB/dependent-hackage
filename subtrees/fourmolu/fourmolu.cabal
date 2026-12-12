@@ -1,6 +1,6 @@
 cabal-version: 2.4
 name: fourmolu
-version: 0.21.0.0
+version: 0.21.0.1
 license: BSD-3-Clause
 license-file: LICENSE.md
 maintainer:
@@ -40,6 +40,11 @@ flag dev
   description: Turn on development settings.
   default: False
   manual: True
+
+flag gacodts
+  description: Use the compiler's GAcoDTs parser annotations when available.
+  default: True
+  manual: False
 
 library
   exposed-modules:
@@ -127,6 +132,10 @@ library
       ghc >=10.1 && <10.3,
       ghc-boot >=10.1 && <10.3,
       ghc-boot-th >=10.1 && <10.3,
+
+    if flag(gacodts)
+      other-extensions: GAcoDTs
+      cpp-options: -DFOURMOLU_GACODTS
   else
     build-depends:
       ghc-lib-parser >=9.14 && <9.15,

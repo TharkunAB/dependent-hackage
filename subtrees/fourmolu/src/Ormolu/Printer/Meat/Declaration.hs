@@ -233,6 +233,12 @@ isPragma = \case
   InlinePragma n -> Just [n]
   SpecializePragma n -> Just [n]
   SCCPragma n -> Just [n]
+  SigD _ (TerminatingSig _ (L _ n)) -> Just [n]
+  SigD _ (TotalSig _ (L _ n)) -> Just [n]
+  SigD _ (PartialSig _ (L _ n)) -> Just [n]
+  SigD _ (CoinductiveSig _ (L _ n)) -> Just [n]
+  SigD _ (TrustedSig _ (L _ n)) -> Just [n]
+  SigD _ (ProgrammaticSig _ (L _ n)) -> Just [n]
   AnnTypePragma n -> Just [n]
   AnnValuePragma n -> Just [n]
   WarningPragma n -> Just n
