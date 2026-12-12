@@ -1,0 +1,15 @@
+--- a/src/Language/Haskell/Extension.hs
++++ b/src/Language/Haskell/Extension.hs
+@@ -582,6 +582,12 @@
+     SizedTypes
+   | -- | Enable logical types and termination modes.
+     LogicalTypes
++  | -- | Enable logical result annotations on data constructors.
++    LogicalData
++  | -- | Enable checked logical declarations.
++    Logical
++  | -- | Enable generalised algebraic codata types and copattern equations.
++    GAcoDTs
+   deriving (Generic, Show, Read, Eq, Ord, Enum, Bounded, Data)
+ 
+ instance Binary KnownExtension

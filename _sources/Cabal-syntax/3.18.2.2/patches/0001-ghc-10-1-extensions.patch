@@ -1,0 +1,20 @@
+--- a/src/Language/Haskell/Extension.hs
++++ b/src/Language/Haskell/Extension.hs
+@@ -565,7 +565,17 @@
+   | -- | Enable qualified string literals.
+     QualifiedStrings
+   | -- | Enable modifier syntax.
+     Modifiers
++  | -- | Enable dependent types.
++    DependentTypes
++  | -- | Enable existential type quantification.
++    ExistentialTypes
++  | -- | Enable local type synonyms in let and where bindings.
++    ExtendedLet
++  | -- | Enable lazy record field annotations.
++    LazyFieldAnnotations
++  | -- | Enable unsaturated type family applications.
++    UnsaturatedTypeFamilies
+   deriving (Generic, Show, Read, Eq, Ord, Enum, Bounded, Data)
+ 
+ instance Binary KnownExtension
