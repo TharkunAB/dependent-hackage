@@ -1,0 +1,10 @@
+packages:
+  src/Cabal-3.18.2.0.tar.gz
+  src/Cabal-syntax-3.18.2.2.tar.gz
+  src/cabal-install-3.18.2.0.tar.gz
+  src/cabal-install-solver-3.18.1.0.tar.gz
+  src/semaphore-compat-2.0.1.tar.gz
+
+active-repositories: hackage.haskell.org
+index-state: hackage.haskell.org 2026-11-27T17:38:26Z
+constraints: unordered-containers ==0.2.21
