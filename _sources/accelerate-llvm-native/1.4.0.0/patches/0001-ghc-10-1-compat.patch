@@ -1,0 +1,74 @@
+--- a/Setup.hs
++++ b/Setup.hs
+@@ -48,8 +48,8 @@
+   , preUnreg    = readHook regVerbosity workingDirFlag
+   }
+   where
+-    readHook :: (a -> Setup.Flag Verbosity) -> (a -> Setup.Flag CWDPath) -> Args -> a -> IO HookedBuildInfo
+-    readHook verbosity cwd _ flags = readHookedBuildInfoWithCWD (fromFlag (verbosity flags)) (flagToMaybe (cwd flags)) (makeSymbolicPath buildinfo_file)
++    readHook :: (a -> Setup.Flag SetupVerbosity) -> (a -> Setup.Flag CWDPath) -> Args -> a -> IO HookedBuildInfo
++    readHook verbosity cwd _ flags = readHookedBuildInfoWithCWD (fromVerbosityFlags (fromFlag (verbosity flags))) (flagToMaybe (cwd flags)) (makeSymbolicPath buildinfo_file)
+ 
+     postConfHook :: Args -> ConfigFlags -> PackageDescription -> LocalBuildInfo -> IO ()
+     postConfHook args flags pkg_desc lbi = do
+@@ -88,10 +88,22 @@
+ -- Compatibility across Cabal 3.14 symbolic paths.
+ -- If we want to drop pre-Cabal-3.14 compatibility at some point, this should all be merged in above.
+ 
++#if MIN_VERSION_Cabal(3,16,0)
++type SetupVerbosity = VerbosityFlags
++
++fromVerbosityFlags :: VerbosityFlags -> Verbosity
++fromVerbosityFlags = mkVerbosity defaultVerbosityHandles
++#else
++type SetupVerbosity = Verbosity
++
++fromVerbosityFlags :: Verbosity -> Verbosity
++fromVerbosityFlags = id
++#endif
++
+ #if MIN_VERSION_Cabal(3,14,0)
+ type CWDPath = SymbolicPath CWD ('Dir Pkg)
+ 
+-regVerbosity :: RegisterFlags -> Flag Verbosity
++regVerbosity :: RegisterFlags -> Flag SetupVerbosity
+ regVerbosity = setupVerbosity . registerCommonFlags
+ 
+ workingDirFlag :: HasCommonFlags flags => flags -> Flag CWDPath
+--- a/accelerate-llvm-native.cabal
++++ b/accelerate-llvm-native.cabal
+@@ -36,7 +36,7 @@
+ custom-setup
+   setup-depends:
+       base              >= 4.10 && < 5
+-    , Cabal             >= 2 && < 3.18
++    , Cabal             >= 2 && < 3.19
+     , filepath
+ 
+ 
+--- a/src/Data/Array/Accelerate/LLVM/Native/Plugin/BuildInfo.hs
++++ b/src/Data/Array/Accelerate/LLVM/Native/Plugin/BuildInfo.hs
+@@ -25,7 +25,9 @@
+ import System.Directory
+ import System.FilePath
+ import qualified Data.Map                                           as Map
++#if __GLASGOW_HASKELL__ < 914
+ import qualified Data.Map.Internal                                  as Map
++#endif
+ 
+ import Data.Array.Accelerate.Error
+ 
+@@ -47,6 +49,7 @@
+   writeBinMem h path
+ 
+ 
++#if __GLASGOW_HASKELL__ < 914
+ instance (Binary k, Binary v) => Binary (Map k v) where
+   get h = do
+     t <- getByte h
+@@ -68,4 +71,5 @@
+     put_ h a
+     put_ h l
+     put_ h r
++#endif
+ 

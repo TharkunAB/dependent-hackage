@@ -1,0 +1,33 @@
+--- a/src/Data/Array/Accelerate/LLVM/Target/ClangInfo.hs
++++ b/src/Data/Array/Accelerate/LLVM/Target/ClangInfo.hs
+@@ -16,7 +16,7 @@
+ import qualified Data.List.NonEmpty                                 as NE
+ import Data.Maybe                                                   ( fromMaybe, catMaybes, isJust )
+ import Data.Ord                                                     ( comparing, Down(..) )
+-import System.Directory                                             ( executable, getPermissions, listDirectory )
++import System.Directory                                             ( executable, findExecutable, getPermissions, listDirectory )
+ import System.Environment                                           ( lookupEnv )
+ import qualified System.Info                                        as Info
+ import System.IO                                                    ( hPutStrLn, stderr )
+@@ -148,7 +148,20 @@
+   | Just path <- clangExePathEnvironment = path
+   -- For some reason, Windows is always "mingw32", even if it's actually 64-bit, or whatever.
+   | Info.os == "mingw32" = clangExePathWindows
+-  | otherwise            = "clang"  -- on unix, don't try fancy logic
++  | otherwise            = clangExePathUnix
++
++{-# NOINLINE clangExePathUnix #-}
++clangExePathUnix :: FilePath
++clangExePathUnix = unsafePerformIO $ go candidates
++  where
++    -- Prefer an explicit unversioned clang on PATH, then versioned LLVM >= 16 binaries.
++    candidates = ["clang", "clang-19", "clang-18", "clang-17", "clang-16"]
++    go []     = return "clang"
++    go (c:cs) = do
++      mexe <- findExecutable c
++      case mexe of
++        Just p  -> return p
++        Nothing -> go cs
+ 
+ {-# NOINLINE clangExePathWindows #-}
+ clangExePathWindows :: FilePath

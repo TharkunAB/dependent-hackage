@@ -83,6 +83,7 @@ data CompanionSpec = CompanionSpec
     , compGithubRepo :: Maybe String
     , compSubdirs :: [FilePath]
     , compHaddockTargets :: [String]
+    , compHaddockFlags :: [String]
     , compOptional :: Bool
     }
     deriving (Eq, Show)
@@ -302,6 +303,7 @@ parseManifest path = do
                         , compGithubRepo = getStr "github_repo" m
                         , compSubdirs = getList "subdirs" ["."] m
                         , compHaddockTargets = getList "haddock_targets" [] m
+                        , compHaddockFlags = getList "haddock_flags" [] m
                         , compOptional = getBool "optional" False m
                         }
             _ -> die ("Invalid [[companions]] entry in " ++ path)
@@ -941,6 +943,7 @@ buildCompanionHaddocks repoRoot builtComps localPkgRepoDir cacheDir distDocsDir 
                         haddockArgs =
                             storeArgs
                                 ++ ["haddock"]
+                                ++ compHaddockFlags spec
                                 ++ targets
                                 ++ [ "-w"
                                    , ghcBin
@@ -1552,16 +1555,17 @@ featuredSortKey ip =
             "dependent-transformers" -> 6
             "dependent-mtl" -> 7
             "dependent-stm" -> 8
-            "dependent-obs-eq" -> 9
-            "dependent-ott" -> 10
-            "dependent-xtt" -> 11
-            "dependent-proof-search" -> 12
-            "dependent-refined" -> 13
-            "dependent-liquid-haskell-plugin" -> 14
-            "dependent-eqsat" -> 15
-            "core-eqsat-plugin" -> 16
-            "cfta" -> 17
-            "dependent-cabal" -> 18
+            "dependent-accelerate" -> 9
+            "dependent-obs-eq" -> 10
+            "dependent-ott" -> 11
+            "dependent-xtt" -> 12
+            "dependent-proof-search" -> 13
+            "dependent-refined" -> 14
+            "dependent-liquid-haskell-plugin" -> 15
+            "dependent-eqsat" -> 16
+            "core-eqsat-plugin" -> 17
+            "cfta" -> 18
+            "dependent-cabal" -> 19
             _ -> 99
      in (rank, nm)
 

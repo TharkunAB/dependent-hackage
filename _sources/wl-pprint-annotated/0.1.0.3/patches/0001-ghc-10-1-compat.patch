@@ -1,0 +1,10 @@
+--- a/src/Text/PrettyPrint/Annotated/WL.hs
++++ b/src/Text/PrettyPrint/Annotated/WL.hs
+@@ -342,7 +342,6 @@
+   (<>) = Cat
+ 
+ instance Monoid (Doc a) where
+-  mappend = Cat
+   mempty = Empty
+   mconcat = hcat
+ 

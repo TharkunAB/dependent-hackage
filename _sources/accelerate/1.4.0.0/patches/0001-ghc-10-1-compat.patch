@@ -1,0 +1,66 @@
+--- a/Setup.hs
++++ b/Setup.hs
+@@ -40,7 +40,7 @@
+ 
+ preConfHook :: Args -> ConfigFlags -> IO HookedBuildInfo
+ preConfHook args config_flags = do
+-  let verbosity = fromFlagOrDefault normal $ configVerbosity config_flags
++  let verbosity = fromVerbosityFlags (fromFlagOrDefault normal $ configVerbosity config_flags)
+ 
+   when (tracyMode config_flags) $ do
+     yes <- doesFileExist "cbits/tracy/public/TracyClient.cpp"
+@@ -69,7 +69,7 @@
+ postBuildHook :: Args -> BuildFlags -> PackageDescription -> LocalBuildInfo -> IO ()
+ postBuildHook args build_flags pkg_desc lbi = do
+   let Platform _ os = hostPlatform lbi
+-      verbosity     = fromFlagOrDefault normal $ buildVerbosity build_flags
++      verbosity     = fromVerbosityFlags (fromFlagOrDefault normal $ buildVerbosity build_flags)
+       targets       = [ ("tracy-capture", "capture",  "tracy-capture")
+                       , ("tracy",         "profiler", "tracy-profiler") ]
+ 
+@@ -121,6 +121,14 @@
+     lookupFlagAssignment (mkFlagName "tracy") (configConfigurationsFlags config_flags)
+ 
+ 
++#if MIN_VERSION_Cabal(3,16,0)
++fromVerbosityFlags :: VerbosityFlags -> Verbosity
++fromVerbosityFlags = mkVerbosity defaultVerbosityHandles
++#else
++fromVerbosityFlags :: Verbosity -> Verbosity
++fromVerbosityFlags = id
++#endif
++
+ rawSystemExit' :: Verbosity -> FilePath -> [String] -> IO ()
+ 
+ #if MIN_VERSION_Cabal(3,14,0)
+--- a/accelerate.cabal
++++ b/accelerate.cabal
+@@ -182,8 +182,8 @@
+ 
+ custom-setup
+   setup-depends:
+-      base              >= 4.10 && < 4.23
+-    , Cabal             >= 2 && < 3.18
++      base              >= 4.10 && < 4.24
++    , Cabal             >= 2 && < 3.19
+     , cabal-doctest     >= 1.0
+     , directory         >= 1.0
+     , filepath          >= 1.0
+@@ -320,7 +320,7 @@
+ 
+ library
+   build-depends:
+-          base                          >= 4.12 && < 4.23
++          base                          >= 4.12 && < 4.24
+         , ansi-terminal                 >= 0.6.2
+         , base-orphans                  >= 0.3
+         , bytestring                    >= 0.10.2
+@@ -342,7 +342,7 @@
+         , prettyprinter-ansi-terminal   >= 1.1.2
+         , primitive                     >= 0.6.4
+         , tasty                         >= 0.11
+-        , template-haskell              < 2.25
++        , template-haskell              < 2.26
+         , terminal-size                 >= 0.3
+         , text                          >= 1.2.4
+         , transformers                  >= 0.3

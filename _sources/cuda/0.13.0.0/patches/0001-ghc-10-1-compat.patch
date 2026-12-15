@@ -1,0 +1,84 @@
+--- a/Setup.hs
++++ b/Setup.hs
+@@ -91,7 +91,7 @@
+   where
+     -- Be careful changing flags/paths stuff here; see Note [Cabal 3.14].
+     readHook get_verbosity a flags = do
+-        getHookedBuildInfo (flagToMaybe (workingDirFlag flags)) (fromFlag (get_verbosity flags))
++        getHookedBuildInfo (flagToMaybe (workingDirFlag flags)) (fromVerbosityFlags (fromFlag (get_verbosity flags)))
+ 
+     preprocessors = hookedPreProcessors simpleUserHooks
+ 
+@@ -119,7 +119,7 @@
+     preBuildHook :: Args -> BuildFlags -> IO HookedBuildInfo
+     preBuildHook _ flags = getHookedBuildInfo cwd verbosity
+       where cwd = flagToMaybe (workingDirFlag flags)
+-            verbosity = fromFlag (buildVerbosity flags)
++            verbosity = fromVerbosityFlags (fromFlag (buildVerbosity flags))
+ 
+     -- The hook scans system in search for CUDA Toolkit. If the toolkit is not
+     -- found, an error is raised. Otherwise the toolkit location is used to
+@@ -129,7 +129,7 @@
+     postConfHook args flags pkg_descr lbi = do
+       let
+           cwd             = flagToMaybe (workingDirFlag flags)
+-          verbosity       = fromFlagOrDefault normal (configVerbosity flags)
++          verbosity       = fromVerbosityFlags (fromFlagOrDefault normal (configVerbosity flags))
+           profile         = fromFlagOrDefault False  (configProfLib flags)
+           currentPlatform = hostPlatform lbi
+           compilerId_     = compilerId (compiler lbi)
+@@ -337,7 +337,7 @@
+   --          U __NULL_IMPORT_DESCRIPTOR
+   --          U nvcuda_NULL_THUNK_DATA
+   --
+-  nmOutput <- getProgramInvocationOutput normal (simpleProgramInvocation "nm" [importLibPath])
++  nmOutput <- getProgramInvocationOutput (fromVerbosityFlags normal) (simpleProgramInvocation "nm" [importLibPath])
+ #if MIN_VERSION_Cabal(2,3,0)
+   return $ find (isInfixOf ("" <.> dllExtension platform)) (lines nmOutput)
+ #else
+@@ -361,7 +361,7 @@
+ getLdVersion verbosity ldPath = do
+   -- Version string format is like `GNU ld (GNU Binutils) 2.25.1`
+   --                            or `GNU ld (GNU Binutils) 2.20.51.20100613`
+-  ldVersionString <- getProgramInvocationOutput normal (simpleProgramInvocation ldPath ["-v"])
++  ldVersionString <- getProgramInvocationOutput (fromVerbosityFlags normal) (simpleProgramInvocation ldPath ["-v"])
+ 
+   let versionText   = last $ words ldVersionString -- takes e. g. "2.25.1"
+       versionParts  = splitOn (== '.') versionText
+@@ -745,12 +745,24 @@
+ 
+ lbiCWD :: LocalBuildInfo -> Maybe CWDPath
+ 
++#if MIN_VERSION_Cabal(3,16,0)
++type SetupVerbosity = VerbosityFlags
++
++fromVerbosityFlags :: VerbosityFlags -> Verbosity
++fromVerbosityFlags = mkVerbosity defaultVerbosityHandles
++#else
++type SetupVerbosity = Verbosity
++
++fromVerbosityFlags :: Verbosity -> Verbosity
++fromVerbosityFlags = id
++#endif
++
+ #if MIN_VERSION_Cabal(3,14,0)
+ type ExtraLibsPath = SymbolicPath Pkg ('Dir Lib)
+ type ExtraIncludesPath = SymbolicPath Pkg ('Dir Include)
+ type CWDPath = SymbolicPath CWD ('Dir Pkg)
+ 
+-regVerbosity :: RegisterFlags -> Flag Verbosity
++regVerbosity :: RegisterFlags -> Flag SetupVerbosity
+ regVerbosity = setupVerbosity . registerCommonFlags
+ 
+ workingDirFlag :: HasCommonFlags flags => flags -> Flag CWDPath
+--- a/cuda.cabal
++++ b/cuda.cabal
+@@ -67,7 +67,7 @@
+ custom-setup
+   setup-depends:
+       base              >= 4.7  && < 5
+-    , Cabal             >= 1.24 && < 3.17
++    , Cabal             >= 1.24 && < 3.19
+     , directory         >= 1.0
+     , filepath          >= 1.0
+ 

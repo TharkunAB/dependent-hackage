@@ -12,6 +12,15 @@ subdirs = ["dependent-base", "dependent-math", "dependent-containers", "dependen
 optional = false
 
 [[companions]]
+name = "dependent-accelerate"
+local_path = "../dependent-libraries"
+github_repo = "TharkunAB/dependent-libraries"
+subdirs = ["dependent-accelerate"]
+haddock_targets = ["lib:dependent-accelerate"]
+haddock_flags = ["--constraint=dependent-accelerate -ptx"]
+optional = false
+
+[[companions]]
 name = "dependent-plugins"
 local_path = "../dependent-plugins"
 github_repo = "TharkunAB/dependent-plugins"

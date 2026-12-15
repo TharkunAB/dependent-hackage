@@ -1,0 +1,14 @@
+--- a/src/Data/Array/Accelerate/LLVM/PTX/Compile/Libdevice/Load.hs
++++ b/src/Data/Array/Accelerate/LLVM/PTX/Compile/Libdevice/Load.hs
+@@ -50,7 +50,10 @@
+       -- for original llvm-hs code.
+       internalError "Cuda < 9 is unsupported."
+   | otherwise = do
+-      let nvvm    = cudaInstallPath </> "nvvm" </> "libdevice"
++      let primary  = cudaInstallPath </> "nvvm" </> "libdevice"
++          fallback = "/usr/lib/nvidia-cuda-toolkit/libdevice"
++      hasPrimary <- doesDirectoryExist primary
++      let nvvm = if hasPrimary then primary else fallback
+ 
+       files <- getDirectoryContents nvvm
+ 
