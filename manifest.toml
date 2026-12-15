@@ -35,6 +35,13 @@ subdirs = ["dependent-obs-eq", "dependent-liquid-haskell-plugin", "dependent-eqs
 optional = false
 
 [[companions]]
+name = "dependent-gpu-plugin"
+local_path = "../dependent-plugins"
+github_repo = "TharkunAB/dependent-plugins"
+subdirs = ["dependent-gpu-plugin"]
+optional = false
+
+[[companions]]
 name = "core-eqsat-plugin"
 local_path = "../core-eqsat-plugin"
 github_repo = "TharkunAB/core-eqsat-plugin"

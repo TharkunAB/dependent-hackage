@@ -1564,9 +1564,11 @@ featuredSortKey ip =
             "dependent-refined" -> 15
             "dependent-liquid-haskell-plugin" -> 16
             "dependent-eqsat" -> 17
-            "core-eqsat-plugin" -> 18
-            "cfta" -> 19
-            "dependent-cabal" -> 20
+            "dependent-gpu-plugin" -> 18
+            "dependent-productivity" -> 19
+            "core-eqsat-plugin" -> 20
+            "cfta" -> 21
+            "dependent-cabal" -> 22
             _ -> 99
      in (rank, nm)
 

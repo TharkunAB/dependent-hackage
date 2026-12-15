@@ -1,0 +1,6 @@
+timestamp = 2026-12-15T18:40:37Z
+subdir = "dependent-gpu-plugin"
+
+[github]
+repo = "TharkunAB/dependent-plugins"
+rev = "f4d01c01ad12c7bfce1f3aa41b5e1dd5c83fefe3"
