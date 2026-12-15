@@ -1,0 +1,6 @@
+timestamp = 2026-12-15T14:16:41Z
+subdir = "dependent-gpu"
+
+[github]
+repo = "TharkunAB/dependent-libraries"
+rev = "09a0628527b379132c3e630168129353cff00afc"

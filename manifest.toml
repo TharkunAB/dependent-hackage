@@ -12,6 +12,13 @@ subdirs = ["dependent-base", "dependent-math", "dependent-containers", "dependen
 optional = false
 
 [[companions]]
+name = "dependent-gpu"
+local_path = "../dependent-libraries"
+github_repo = "TharkunAB/dependent-libraries"
+subdirs = ["dependent-gpu"]
+optional = false
+
+[[companions]]
 name = "dependent-accelerate"
 local_path = "../dependent-libraries"
 github_repo = "TharkunAB/dependent-libraries"

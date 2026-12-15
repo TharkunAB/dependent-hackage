@@ -1555,17 +1555,18 @@ featuredSortKey ip =
             "dependent-transformers" -> 6
             "dependent-mtl" -> 7
             "dependent-stm" -> 8
-            "dependent-accelerate" -> 9
-            "dependent-obs-eq" -> 10
-            "dependent-ott" -> 11
-            "dependent-xtt" -> 12
-            "dependent-proof-search" -> 13
-            "dependent-refined" -> 14
-            "dependent-liquid-haskell-plugin" -> 15
-            "dependent-eqsat" -> 16
-            "core-eqsat-plugin" -> 17
-            "cfta" -> 18
-            "dependent-cabal" -> 19
+            "dependent-gpu" -> 9
+            "dependent-accelerate" -> 10
+            "dependent-obs-eq" -> 11
+            "dependent-ott" -> 12
+            "dependent-xtt" -> 13
+            "dependent-proof-search" -> 14
+            "dependent-refined" -> 15
+            "dependent-liquid-haskell-plugin" -> 16
+            "dependent-eqsat" -> 17
+            "core-eqsat-plugin" -> 18
+            "cfta" -> 19
+            "dependent-cabal" -> 20
             _ -> 99
      in (rank, nm)
 
