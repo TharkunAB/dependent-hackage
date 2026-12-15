@@ -1,0 +1,6 @@
+timestamp = 2026-12-15T20:14:29Z
+subdir = "dependent-obs-eq"
+
+[github]
+repo = "TharkunAB/dependent-plugins"
+rev = "54bbdafed1bd6d09a95645780c67350271cc2a4a"
