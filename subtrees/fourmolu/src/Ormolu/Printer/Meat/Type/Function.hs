@@ -202,6 +202,8 @@ class
   renderFunReprSig :: FunReprSig a -> R ()
   default renderFunReprSig :: (FunReprSig a ~ ()) => FunReprSig a -> R ()
   renderFunReprSig () = space *> token'dcolon
+  renderFunReprLeadingSig :: FunReprSig a -> R ()
+  renderFunReprLeadingSig _ = token'dcolon >> space
 
   type FunReprCtx a
   type FunReprCtx a = a
@@ -225,7 +227,7 @@ class
 -- and the call-site should bring the FunRepr instance for HsType in scope.
 type FunReprHsType =
   ( FunRepr (HsType GhcPs),
-    FunReprSig (HsType GhcPs) ~ (),
+    FunReprSig (HsType GhcPs) ~ [LHsModifier GhcPs],
     FunReprCtx (HsType GhcPs) ~ HsType GhcPs,
     FunReprArg (HsType GhcPs) ~ HsType GhcPs,
     FunReprMult (HsType GhcPs) ~ HsType GhcPs,
@@ -299,7 +301,7 @@ p_parsedFunSig sig fun = do
       if hasDocs fun then newline else breakpoint
     else do
       liftR breakpoint
-      setLeadingDelim (token'dcolon >> space)
+      setLeadingDelim (renderFunReprLeadingSig @a sig)
 
 p_parsedFunForall :: (FunReprHsType) => LocatedA (HsForAllTelescope GhcPs) -> PrintHsFun ()
 p_parsedFunForall x@(L _ tele) = do
@@ -378,7 +380,7 @@ p_foreachBndr b@HsTvb {..} =
                 when hasKind . inci $
                   p_hsFunParsed @(HsType GhcPs) $
                     ParsedFunSig
-                      { sig = (),
+                      { sig = [],
                         next = parseFunRepr dom
                       }
     _ -> p_hsTyVarBndr b
@@ -392,7 +394,7 @@ p_foreachBndr b@HsTvb {..} =
         HsBndrKind _ kd -> inci $
           p_hsFunParsed @(HsType GhcPs) $
             ParsedFunSig
-              { sig = (),
+              { sig = [],
                 next = parseFunRepr kd
               }
         HsBndrNoKind _ -> pure ()
@@ -530,7 +532,7 @@ p_hsTyVarBndr HsTvb {..} = do
       HsBndrKind _ k -> inci $ do
         p_hsFunParsed @(HsType GhcPs) $
           ParsedFunSig
-            { sig = (),
+            { sig = [],
               next = parseFunRepr k
             }
       HsBndrNoKind _ -> pure ()

@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedLabels #-}
 {-# LANGUAGE PatternSynonyms #-}
@@ -233,16 +234,21 @@ isPragma = \case
   InlinePragma n -> Just [n]
   SpecializePragma n -> Just [n]
   SCCPragma n -> Just [n]
-  SigD _ (TerminatingSig _ (L _ n)) -> Just [n]
-  SigD _ (TotalSig _ (L _ n)) -> Just [n]
-  SigD _ (PartialSig _ (L _ n)) -> Just [n]
-  SigD _ (CoinductiveSig _ (L _ n)) -> Just [n]
-  SigD _ (TrustedSig _ (L _ n)) -> Just [n]
-  SigD _ (ProgrammaticSig _ (L _ n)) -> Just [n]
   AnnTypePragma n -> Just [n]
   AnnValuePragma n -> Just [n]
   WarningPragma n -> Just n
-  _ -> Nothing
+  decl -> isModePragma decl
+
+isModePragma :: HsDecl GhcPs -> Maybe [RdrName]
+#ifdef FOURMOLU_GACODTS
+isModePragma (SigD _ (TerminatingSig _ (L _ n))) = Just [n]
+isModePragma (SigD _ (TotalSig _ (L _ n))) = Just [n]
+isModePragma (SigD _ (PartialSig _ (L _ n))) = Just [n]
+isModePragma (SigD _ (CoinductiveSig _ (L _ n))) = Just [n]
+isModePragma (SigD _ (TrustedSig _ (L _ n))) = Just [n]
+isModePragma (SigD _ (ProgrammaticSig _ (L _ n))) = Just [n]
+#endif
+isModePragma _ = Nothing
 
 -- Declarations that do not refer to names.
 

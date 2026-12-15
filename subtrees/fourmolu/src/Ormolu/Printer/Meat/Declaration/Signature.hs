@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
@@ -34,42 +35,50 @@ import Ormolu.Printer.Meat.Declaration.Value (p_hsExpr)
 import Ormolu.Printer.Meat.Type
 import Ormolu.Utils
 
+typeSigAnn :: XTypeSig GhcPs -> (AnnSig, [LHsModifier GhcPs])
+#ifdef FOURMOLU_GACODTS
+typeSigAnn = id
+#else
+typeSigAnn ann = (ann, [])
+#endif
+
 p_sigDecl :: Sig GhcPs -> R ()
-p_sigDecl = \case
-  TypeSig (AnnSig _ fixityTag _, []) _ [tc] hswc
-    | isTcClsNameSpace (occNameSpace (rdrNameOcc (unLoc tc))),
-      L _ (HsSig _ outer rhs) <- hswc_body hswc ->
-        let fixity = if isJust fixityTag then Infix else Prefix
-            tvbs =
-              [ L bl (HsTvb xb bvis bvar bkind)
-              | L bl (HsTvb xb spec bvar bkind) <- hsOuterExplicitBndrs outer,
-                let bvis = case spec of
-                      SpecifiedSpec -> HsBndrRequired NoExtField
-                      InferredSpec -> HsBndrInvisible noAnn
-              ]
-         in p_synDecl tc fixity (mkHsQTvs tvbs) rhs
-  TypeSig (_, modes) mods names hswc -> do
-    unless (null mods) $ do
-      p_hsModifiers (located' p_hsType) mods
-      space
-    p_typeSig True names modes (hswc_body hswc)
-  PatSynSig _ names sigType -> p_patSynSig names sigType
-  ClassOpSig _ def names sigType -> p_classOpSig def names sigType
-  FixSig _ sig -> p_fixSig sig
-  InlineSig _ name inlinePragma -> p_inlineSig name inlinePragma
-  SpecSig _ name ts inlinePragma ->
-    p_specSig Nothing (noLocA $ HsVar NoExtField name) ts inlinePragma
-  SpecSigE _ ruleBndrs expr inlinePragma -> p_specSigE ruleBndrs expr inlinePragma
-  SpecInstSig _ sigType -> p_specInstSig sigType
-  MinimalSig _ booleanFormula -> p_minimalSig booleanFormula
-  CompleteMatchSig _ cs ty -> p_completeSig cs ty
-  TerminatingSig _ name -> pragma "TERMINATING" (inci (p_rdrName name))
-  TotalSig _ name -> pragma "TOTAL" (inci (p_rdrName name))
-  PartialSig _ name -> pragma "PARTIAL" (inci (p_rdrName name))
-  CoinductiveSig _ name -> pragma "COINDUCTIVE" (inci (p_rdrName name))
-  TrustedSig _ name -> pragma "TRUSTED" (inci (p_rdrName name))
-  ProgrammaticSig _ name -> pragma "PROGRAMMATIC" (inci (p_rdrName name))
-  SCCFunSig _ name literal -> p_sccSig name literal
+p_sigDecl (TypeSig (typeSigAnn -> (AnnSig _ fixityTag _, [])) _ [tc] hswc)
+  | isTcClsNameSpace (occNameSpace (rdrNameOcc (unLoc tc))),
+    L _ (HsSig _ outer rhs) <- hswc_body hswc =
+      let fixity = if isJust fixityTag then Infix else Prefix
+          tvbs =
+            [ L bl (HsTvb xb bvis bvar bkind)
+            | L bl (HsTvb xb spec bvar bkind) <- hsOuterExplicitBndrs outer,
+              let bvis = case spec of
+                    SpecifiedSpec -> HsBndrRequired NoExtField
+                    InferredSpec -> HsBndrInvisible noAnn
+            ]
+       in p_synDecl tc fixity (mkHsQTvs tvbs) rhs
+p_sigDecl (TypeSig (typeSigAnn -> (_, modes)) mods names hswc) = do
+  unless (null mods) $ do
+    p_hsModifiers (located' p_hsType) mods
+    space
+  p_typeSig True names modes (hswc_body hswc)
+p_sigDecl (PatSynSig _ names sigType) = p_patSynSig names sigType
+p_sigDecl (ClassOpSig _ def names sigType) = p_classOpSig def names sigType
+p_sigDecl (FixSig _ sig) = p_fixSig sig
+p_sigDecl (InlineSig _ name inlinePragma) = p_inlineSig name inlinePragma
+p_sigDecl (SpecSig _ name ts inlinePragma) =
+  p_specSig Nothing (noLocA $ HsVar NoExtField name) ts inlinePragma
+p_sigDecl (SpecSigE _ ruleBndrs expr inlinePragma) = p_specSigE ruleBndrs expr inlinePragma
+p_sigDecl (SpecInstSig _ sigType) = p_specInstSig sigType
+p_sigDecl (MinimalSig _ booleanFormula) = p_minimalSig booleanFormula
+p_sigDecl (CompleteMatchSig _ cs ty) = p_completeSig cs ty
+#ifdef FOURMOLU_GACODTS
+p_sigDecl (TerminatingSig _ name) = pragma "TERMINATING" (inci (p_rdrName name))
+p_sigDecl (TotalSig _ name) = pragma "TOTAL" (inci (p_rdrName name))
+p_sigDecl (PartialSig _ name) = pragma "PARTIAL" (inci (p_rdrName name))
+p_sigDecl (CoinductiveSig _ name) = pragma "COINDUCTIVE" (inci (p_rdrName name))
+p_sigDecl (TrustedSig _ name) = pragma "TRUSTED" (inci (p_rdrName name))
+p_sigDecl (ProgrammaticSig _ name) = pragma "PROGRAMMATIC" (inci (p_rdrName name))
+#endif
+p_sigDecl (SCCFunSig _ name literal) = p_sccSig name literal
 
 p_typeSig ::
   -- | Should the tail of the names be indented
@@ -85,27 +94,23 @@ p_typeSig _ [] _ _ = return () -- should not happen though
 p_typeSig indentTail (n : ns) modes sigType = do
   p_rdrName n
   if null ns
-    then ascription
+    then p_typeAscriptionWithModes modes sigType
     else inciIf indentTail $ do
       commaDel
       sep commaDel p_rdrName ns
-      ascription
-  where
-    ascription
-      | null modes = p_typeAscription sigType
-      | otherwise = inci $ do
-          space
-          token'dcolon
-          breakpoint
-          p_hsModifiers (located' p_hsType) modes
-          space
-          located' p_hsType (hsSigTypeToType <$> sigType)
+      p_typeAscriptionWithModes modes sigType
 
 p_typeAscription ::
   LHsSigType GhcPs ->
   R ()
-p_typeAscription lsigType =
-  inci $ p_hsTypeAnnotation (hsSigTypeToType <$> lsigType)
+p_typeAscription = p_typeAscriptionWithModes []
+
+p_typeAscriptionWithModes ::
+  [LHsModifier GhcPs] ->
+  LHsSigType GhcPs ->
+  R ()
+p_typeAscriptionWithModes modes lsigType =
+  inci $ p_hsTypeAnnotationWithModes modes (hsSigTypeToType <$> lsigType)
 
 p_patSynSig ::
   [LocatedN RdrName] ->

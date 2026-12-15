@@ -12,6 +12,7 @@
 module Ormolu.Printer.Meat.Type
   ( p_hsType,
     p_hsTypeAnnotation,
+    p_hsTypeAnnotationWithModes,
     hasDocStrings,
     p_hsContext,
     p_hsContext',
@@ -405,10 +406,13 @@ p_hsType ty0 = case ty0 of
       _ -> False
 
 p_hsTypeAnnotation :: LHsType GhcPs -> R ()
-p_hsTypeAnnotation ty =
+p_hsTypeAnnotation = p_hsTypeAnnotationWithModes []
+
+p_hsTypeAnnotationWithModes :: [LHsModifier GhcPs] -> LHsType GhcPs -> R ()
+p_hsTypeAnnotationWithModes modes ty =
   p_hsFunParsed @(HsType GhcPs) $
     ParsedFunSig
-      { sig = (),
+      { sig = modes,
         next = parseFunRepr ty
       }
 
@@ -529,6 +533,20 @@ instance FunRepr (HsType GhcPs) where
               ty ->
                 (reverse ctxs, ty)
          in go []
+
+  type FunReprSig (HsType GhcPs) = [LHsModifier GhcPs]
+  renderFunReprSig modes = do
+    space
+    token'dcolon
+    unless (null modes) $ do
+      space
+      p_hsModifiers (located' p_hsType) modes
+  renderFunReprLeadingSig modes = do
+    token'dcolon
+    space
+    unless (null modes) $ do
+      p_hsModifiers (located' p_hsType) modes
+      space
 
   renderFunReprCtx = p_hsType
   renderFunReprArg = p_hsType
