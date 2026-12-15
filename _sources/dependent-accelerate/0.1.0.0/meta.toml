@@ -1,0 +1,6 @@
+timestamp = 2026-12-15T06:42:12Z
+subdir = "dependent-accelerate"
+
+[github]
+repo = "TharkunAB/dependent-libraries"
+rev = "31c1a715ad1dff38d373e4d8357b9b2e629603f4"

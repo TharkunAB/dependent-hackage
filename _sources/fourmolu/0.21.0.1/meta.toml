@@ -1,3 +1,6 @@
-# Built from monorepo subtree: subtrees/fourmolu
 timestamp = 2026-12-12T13:53:00Z
-subtree = "subtrees/fourmolu"
+subdir = "subtrees/fourmolu"
+
+[github]
+repo = "TharkunAB/dependent-hackage"
+rev = "486bd5166e0b2ac3d423b0d15290aca1c5951cbe"
