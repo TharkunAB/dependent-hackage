@@ -1,0 +1,141 @@
+diff --git a/src/Generics/Linear/Class.hs b/src/Generics/Linear/Class.hs
+index 704198997e..ac65836146 100644
+--- a/src/Generics/Linear/Class.hs
++++ b/src/Generics/Linear/Class.hs
+@@ -47,8 +47,8 @@ type Generic :: Type -> Constraint
+ class Generic a where
+   type family Rep a :: Type -> Type
+
+-  to :: forall p m. Rep a p %m-> a
+-  from :: forall p m. a %m-> Rep a p
++  to :: forall p (m :: Multiplicity) . Rep a p %m-> a
++  from :: forall p (m :: Multiplicity) . a %m-> Rep a p
+
+ -- | @Generic1@ is similar to @"GHC.Generics".'GHC.Generics.Generic1'@, but has
+ -- a few differences.
+@@ -117,8 +117,8 @@ type Generic1 :: forall {k}. (k -> Type) -> Constraint
+ class Generic1 (f :: k -> Type) where
+   type family Rep1 f :: k -> Type
+
+-  to1 :: forall p m. Rep1 f p %m-> f p
+-  from1 :: forall p m. f p %m-> Rep1 f p
++  to1 :: forall p (m :: Multiplicity) . Rep1 f p %m-> f p
++  from1 :: forall p (m :: Multiplicity) . f p %m-> Rep1 f p
+
+ infixl 7 :.:
+
+@@ -198,7 +198,7 @@ data MP1 :: forall k. Multiplicity -> (k -> Type) -> k -> Type where
+   MP1 :: f a %m-> MP1 m f a
+
+ -- | Extract the value from an 'MP1'.
+-unMP1 :: MP1 m f a %n-> f a
++unMP1 :: MP1 m f a %(n :: Multiplicity) -> f a
+ -- Making this a field selector seems to break the type of the @MP1@
+ -- constructor. Whoops!
+ unMP1 (MP1 fa) = fa
+diff --git a/src/Generics/Linear/TH/Insertions.hs b/src/Generics/Linear/TH/Insertions.hs
+index 7e84d2f0fd..71558aac24 100644
+--- a/src/Generics/Linear/TH/Insertions.hs
++++ b/src/Generics/Linear/TH/Insertions.hs
+@@ -1,3 +1,4 @@
++{-# language ExplicitForAll #-}
+ {-# language LinearTypes #-}
+ {-# language MagicHash #-}
+ {-# language NoImplicitPrelude #-}
+@@ -11,47 +12,48 @@
+ module Generics.Linear.TH.Insertions where
+ import qualified Generics.Linear.Class as G
+ import qualified GHC.Exts as E
++import GHC.Types (Multiplicity (..))
+
+ infixr 9 .
+-(.) :: (b %m-> c) -> (a %m-> b) -> a %m-> c
++(.) :: forall b c (m :: Multiplicity) a . (b %m-> c) -> (a %m-> b) -> a %m-> c
+ f . g = \x -> f (g x)
+ {-# INLINE (.) #-}
+
+ -- As of ghc-9.2.0.20210821, field accessors (even for newtypes) aren't
+ -- multiplicity polymorphic, so we have to make our own.
+
+-uAddr# :: G.UAddr a %m-> E.Addr#
++uAddr# :: forall a (m :: Multiplicity) . G.UAddr a %m-> E.Addr#
+ uAddr# (G.UAddr a) = a
+ {-# INLINE uAddr# #-}
+
+-uChar# :: G.UChar a %m-> E.Char#
++uChar# :: forall a (m :: Multiplicity) . G.UChar a %m-> E.Char#
+ uChar# (G.UChar a) = a
+ {-# INLINE uChar# #-}
+
+-uDouble# :: G.UDouble a %m-> E.Double#
++uDouble# :: forall a (m :: Multiplicity) . G.UDouble a %m-> E.Double#
+ uDouble# (G.UDouble a) = a
+ {-# INLINE uDouble# #-}
+
+-uInt# :: G.UInt a %m-> E.Int#
++uInt# :: forall a (m :: Multiplicity) . G.UInt a %m-> E.Int#
+ uInt# (G.UInt a) = a
+ {-# INLINE uInt# #-}
+
+-uFloat# :: G.UFloat a %m-> E.Float#
++uFloat# :: forall a (m :: Multiplicity) . G.UFloat a %m-> E.Float#
+ uFloat# (G.UFloat a) = a
+ {-# INLINE uFloat# #-}
+
+-uWord# :: G.UWord a %m-> E.Word#
++uWord# :: forall a (m :: Multiplicity) . G.UWord a %m-> E.Word#
+ uWord# (G.UWord a) = a
+ {-# INLINE uWord# #-}
+
+-unComp1 :: (f G.:.: g) a %m-> f (g a)
++unComp1 :: forall f g a (m :: Multiplicity) . (f G.:.: g) a %m-> f (g a)
+ unComp1 (G.Comp1 a) = a
+ {-# INLINE unComp1 #-}
+
+-unK1 :: G.K1 i c a %m-> c
++unK1 :: forall i c a (m :: Multiplicity) . G.K1 i c a %m-> c
+ unK1 (G.K1 c) = c
+ {-# INLINE unK1 #-}
+
+-unPar1 :: G.Par1 a %m-> a
++unPar1 :: forall a (m :: Multiplicity) . G.Par1 a %m-> a
+ unPar1 (G.Par1 a) = a
+ {-# INLINE unPar1 #-}
+diff --git a/src/Generics/Linear/Unsafe/ViaGHCGenerics.hs b/src/Generics/Linear/Unsafe/ViaGHCGenerics.hs
+index 8402f24ffe..4a2fcded86 100644
+--- a/src/Generics/Linear/Unsafe/ViaGHCGenerics.hs
++++ b/src/Generics/Linear/Unsafe/ViaGHCGenerics.hs
+@@ -39,6 +39,7 @@ import qualified GHC.Generics as G
+ import Unsafe.Coerce
+ import GHC.Exts (Any)
+ import GHC.TypeLits (TypeError, ErrorMessage (..))
++import GHC.Types (Multiplicity (..))
+
+
+ -- | When @a@ is an instance
+@@ -77,7 +78,7 @@ instance G.Generic a => Generic (GHCGenerically a) where
+ -- we don't need here.
+
+ toLinear
+-  :: forall a b p q.
++  :: forall a b (p :: Multiplicity) (q :: Multiplicity).
+      (a %p-> b) %1-> (a %q-> b)
+ toLinear f = case unsafeEqualityProof @p @q of
+   UnsafeRefl -> f
+@@ -144,10 +145,14 @@ instance forall k (f :: k -> Type).
+   -- rebuild the representation value.  Since we need an unsafe coercion to get
+   -- linearity anyway, there's little to be gained by doing the latter.
+
+-  to1 :: forall a m. Rep1 (GHCGenerically1 f) a %m-> GHCGenerically1 f a
++  to1
++    :: forall a (m :: Multiplicity) .
++       Rep1 (GHCGenerically1 f) a %m-> GHCGenerically1 f a
+   to1 = unsafeCoerce (G.to :: G.Rep (f a) Any -> f a)
+
+-  from1 :: forall a m. GHCGenerically1 f a %m-> Rep1 (GHCGenerically1 f) a
++  from1
++    :: forall a (m :: Multiplicity) .
++       GHCGenerically1 f a %m-> Rep1 (GHCGenerically1 f) a
+   from1 = unsafeCoerce (G.from :: f a -> G.Rep (f a) Any)
+
+ -- This marking technique is inspired by Csongor Kiss's `GenericN`, part of his

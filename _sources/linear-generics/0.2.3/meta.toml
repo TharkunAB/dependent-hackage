@@ -1,0 +1,6 @@
+# Apply the multiplicity annotations from the head.hackage 0.2.3 release.
+# Keep its original Cabal file and the upstream license.
+# Hackage archive SHA256 02af9dbd20f6e33da9de674f79a8712618862b7b48440aca1269228d28f72301
+# head.hackage archive SHA256 3b0b05f53dc13762785730d657660523b9c23235a9b698ac47ba0d6af5cdbde9
+timestamp = 2026-12-17T06:10:00Z
+url = "https://hackage.haskell.org/package/linear-generics-0.2.3/linear-generics-0.2.3.tar.gz"
